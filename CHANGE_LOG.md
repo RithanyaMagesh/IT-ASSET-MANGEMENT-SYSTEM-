@@ -6,7 +6,7 @@
 
 - Updated local startup so an existing but empty SQLite database is seeded automatically.
 - Made `server.js` initialize the SQLite schema before listening, so `npm start` and `npm run dev` both use the same local schema.
-- Simplified login to username-only local access.
+- Secured login with password authentication.
 - Fixed the fallback page route so missing pages return a clean 404 instead of calling `.catch()` on `res.render`.
 - Replaced stale FastAPI/Supabase documentation with accurate Express/SQLite instructions.
 

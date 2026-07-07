@@ -618,21 +618,6 @@ app.get('/api/dashboard-stats', requireAuth, requireRole(['admin', 'super_admin'
     }
 });
 
-app.get('/api/dashboard-counts', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
-    try {
-        const { count: warranty_expiring } = await get(`
-            SELECT count(*) as count 
-            FROM assets a
-            WHERE ${WARRANTY_ENABLED_EXPR}
-              AND a.status NOT IN ('pending', 'rejected') 
-              AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30
-        `);
-        res.json({ warranty_expiring });
-    } catch (err) {
-        console.error("Error in /api/dashboard-counts:", err);
-        res.status(500).json({ error: "Internal error" });
-    }
-});
 
 app.get('/inventory', requireAuth, async (req, res) => {
     const { search, category, status, department, location } = req.query;
@@ -1006,8 +991,9 @@ app.post('/assets', requireAuth, async (req, res) => {
 
     try {
         if (req.user.role === 'employee') {
-            if (!category) {
-                return res.render('assets-new.html', { error: 'Category is required to submit an asset request.', values: req.body, req });
+            const justification = req.body.justification;
+            if (!category || !justification) {
+                return res.render('assets-new.html', { error: 'Category and justification are required to submit an asset request.', values: req.body, req });
             }
 
             const reqId = uuidv4();
@@ -1032,9 +1018,14 @@ app.post('/assets', requireAuth, async (req, res) => {
             return res.redirect('/requests');
         }
 
+        if (!brand || !model) {
+            return res.render('assets-new.html', { error: 'Brand and model are required.', values: req.body, req });
+        }
+
         if (!asset_tag) {
             const last = await get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
-            const num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
+            let num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
+            if (isNaN(num)) num = 999;
             asset_tag = `AST-${num + 1}`;
         } else {
             const existingTag = await get(`SELECT id FROM assets WHERE asset_tag = ?`, [asset_tag]);
@@ -1179,14 +1170,26 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
 // Unassign Asset
 app.post('/assets/:id/unassign', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') return res.status(403).send('Forbidden');
-    const asset = await get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
-    if (!asset) return res.status(404).send('Not found');
-    await run(`UPDATE assets SET current_owner_id = NULL, status = 'available' WHERE id = ?`, [req.params.id]);
-    await run(
-        `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-        [uuidv4(), req.params.id, 'Returned', 'Asset unassigned and returned to available pool.', req.user.id]
-    );
-    res.redirect(`/assets/${req.params.id}`);
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+            if (!asset) {
+                const err = new Error('Not found');
+                err.statusCode = 404;
+                throw err;
+            }
+            await tx.run(`UPDATE assets SET current_owner_id = NULL, status = 'available' WHERE id = ?`, [req.params.id]);
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Returned', 'Asset unassigned and returned to available pool.', req.user.id]
+            );
+        });
+        res.redirect(`/assets/${req.params.id}`);
+    } catch (err) {
+        if (err.statusCode === 404) return res.status(404).send('Not found');
+        console.error('Unassign error:', err);
+        res.status(500).send('Error unassigning asset');
+    }
 });
 
 // Archive Asset
@@ -1238,6 +1241,9 @@ app.get('/asset-assignment', requireAuth, requireAdmin, async (req, res) => {
 app.post('/asset-assignment', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') return res.status(403).send('Forbidden');
     const { asset_id, employee_id } = req.body;
+    if (!asset_id || !employee_id) {
+        return res.redirect(`/asset-assignment?error=${encodeURIComponent('Asset and Employee must be selected')}`);
+    }
     try {
         await transaction(async (tx) => {
             const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [asset_id]);
@@ -1246,7 +1252,10 @@ app.post('/asset-assignment', requireAuth, async (req, res) => {
             const employee = await tx.get(`SELECT * FROM employees WHERE id = ?`, [employee_id]);
             if (!employee) throw new Error('Employee not found');
 
-            await tx.run(`UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ? AND status = 'available'`, [employee_id, asset_id]);
+            const result = await tx.run(`UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ? AND status = 'available'`, [employee_id, asset_id]);
+            if (result.changes === 0) {
+                throw new Error('Asset is no longer available — it may have just been assigned by another request.');
+            }
             await tx.run(
                 `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
                 [uuidv4(), asset_id, 'Assigned', `Assigned to ${employee.name}.`, req.user.id]
@@ -1308,15 +1317,18 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
         // The username will just be the prefix of email
         const username = email.split('@')[0];
         
-        // See if username is taken, append random if so
+        // See if username is taken, append counter if so
         let finalUsername = username;
         let existingUser = await get(`SELECT id FROM users WHERE username = ?`, [finalUsername]);
-        if (existingUser) {
-            finalUsername = username + Math.floor(Math.random() * 1000);
+        let counter = 1;
+        while (existingUser) {
+            finalUsername = username + counter;
+            existingUser = await get(`SELECT id FROM users WHERE username = ?`, [finalUsername]);
+            counter++;
         }
 
         const user_id = uuidv4();
-        const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
+        const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
         const temporaryPassword = process.env.DEFAULT_USER_PASSWORD || (isDevOrTest ? 'Welcome123!' : null);
         if (!temporaryPassword) {
             throw new Error('DEFAULT_USER_PASSWORD environment variable must be set in production/non-dev mode.');
@@ -1864,7 +1876,7 @@ app.get('/transfer-request', requireAuth, async (req, res) => {
     const my_assets = await query(`
         SELECT a.id, a.asset_tag, a.brand, a.model
         FROM assets a
-        WHERE a.current_owner_id = ?
+        WHERE a.current_owner_id = ? AND a.status NOT IN ('pending', 'rejected', 'maintenance')
     `, [req.employee.id]);
     const all_employees = await query(`
         SELECT id, name, department FROM employees WHERE id != ? AND status = 'active' ORDER BY name
@@ -2018,9 +2030,15 @@ app.get('/tasks', requireAuth, async (req, res) => {
         sql += ` AND t.assigned_to = ?`;
         params.push(req.employee.id);
     } else if (req.user.role === 'admin') {
-        sql += ` AND e.department = ?`;
-        params.push(req.employee.department);
+        const dept = req.employee && req.employee.department;
+        if (dept) {
+            // Admin with an employee record: scope to their department
+            sql += ` AND e.department = ?`;
+            params.push(dept);
+        }
+        // Admin with no employee record (e.g. bootstrap admin): show all tasks
     }
+    // super_admin: no filter — sees all tasks
     
     sql += ` ORDER BY t.created_at DESC`;
     const tasks = await query(sql, params);

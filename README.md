@@ -73,11 +73,11 @@ docker compose build
 
 ## Project Files
 
-- `server.js` defines the local web server, routes, login, health check, and page data queries.
-- `db.js` creates the SQLite schema and exposes async query helpers.
-- `seed.js` generates users, employees, assets, history, transfers, maintenance tickets, requests, and notifications.
+- `src/server.js` defines the local web server, routes, login, health check, and page data queries.
+- `src/db.js` creates the SQLite schema and exposes async query helpers.
+- `src/seed.js` generates users, employees, assets, history, transfers, maintenance tickets, requests, and notifications.
 - `start-dev.js` performs local bootstrapping and starts the server.
-- `rebuild_templates.py` rebuilds app templates from the sibling UI design folder at `/Users/rithanyamagesh/Desktop/antigravity/ui/ux`.
+- `rebuild_templates.py` rebuilds app templates from the sibling UI design folder.
 
 ## Health Check
 
