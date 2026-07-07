@@ -37,7 +37,7 @@ const loginLimiter = rateLimit({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-app.use('/static', express.static(path.join(__dirname, 'static')));
+app.use('/static', express.static(path.join(__dirname, '../static')));
 
 app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -64,8 +64,8 @@ app.use((req, res, next) => {
 });
 
 // Configure Nunjucks
-app.set('views', path.join(__dirname, 'templates'));
-const njEnv = nunjucks.configure(path.join(__dirname, 'templates'), {
+app.set('views', path.join(__dirname, '../templates'));
+const njEnv = nunjucks.configure(path.join(__dirname, '../templates'), {
     autoescape: true,
     express: app,
     watch: false,
