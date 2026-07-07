@@ -1,3 +1,9 @@
+require('dotenv').config();
+
+if (!process.env.NODE_ENV) {
+    process.env.NODE_ENV = 'development';
+}
+
 const express = require('express');
 const nunjucks = require('nunjucks');
 const cookieParser = require('cookie-parser');
@@ -17,10 +23,19 @@ const upload = multer({
 const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const COOKIE_SECURE = process.env.COOKIE_SECURE === '1';
-const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'test' ? 'development-only-change-me' : null);
+
+let JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+    if (process.env.NODE_ENV === 'test') {
+        JWT_SECRET = 'development-only-change-me';
+    } else if (process.env.NODE_ENV === 'development') {
+        console.warn('WARNING: Running with a hardcoded insecure JWT_SECRET in development mode. Set JWT_SECRET in environment to suppress this warning.');
+        JWT_SECRET = 'development-only-change-me';
+    }
+}
 
 if (!JWT_SECRET || (process.env.NODE_ENV === 'production' && JWT_SECRET.length < 32)) {
-    throw new Error('JWT_SECRET must contain at least 32 characters when NODE_ENV=production, or be set in other environments (except NODE_ENV=test)');
+    throw new Error('JWT_SECRET must contain at least 32 characters when NODE_ENV=production, or be set in other environments (except NODE_ENV=test/development)');
 }
 
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);

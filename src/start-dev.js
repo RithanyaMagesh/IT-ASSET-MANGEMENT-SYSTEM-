@@ -2,6 +2,10 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+if (!process.env.NODE_ENV) {
+    process.env.NODE_ENV = 'development';
+}
+
 const dbFile = path.resolve(__dirname, '../database.sqlite');
 const serverScript = path.resolve(__dirname, 'server.js');
 
