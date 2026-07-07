@@ -1,0 +1,746 @@
+[
+  {
+    "page": "index / login",
+    "role": "none",
+    "action": "load",
+    "result": "Pass",
+    "evidence": "login_load.png",
+    "notes": "Page loaded successfully"
+  },
+  {
+    "page": "index / login",
+    "role": "none",
+    "action": "submit empty fields",
+    "result": "Pass",
+    "evidence": "login_empty.png",
+    "notes": "Browser-level validation prevents submission or page stays on login"
+  },
+  {
+    "page": "index / login",
+    "role": "none",
+    "action": "submit invalid fields",
+    "result": "Pass",
+    "evidence": "login_invalid.png",
+    "notes": "Shows error message: Invalid username or password"
+  },
+  {
+    "page": "index / login",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_index___login.png",
+    "notes": "Renders content, Console: [error] Failed to load resource: the server responded with a status of 404 (Not Found), Navigated via URL"
+  },
+  {
+    "page": "dashboard (admin view)",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_dashboard__admin_view_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "inventory",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_inventory.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "inventory",
+    "role": "super_admin",
+    "action": "click export inventory CSV button",
+    "result": "Pass",
+    "evidence": "CSV download",
+    "notes": "Successfully downloaded CSV file to f57e37a1-d601-4f30-9c6f-7ad5487620e0"
+  },
+  {
+    "page": "asset-detail",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_asset_detail.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "assets-new (create asset)",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_assets_new__create_asset_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "assets-new (create asset)",
+    "role": "super_admin",
+    "action": "testing exception",
+    "result": "Fail",
+    "evidence": "page.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('button[type=\"submit\"]')\u001b[22m\n\u001b[2m    - locator resolved to 2 elements. Proceeding with the first one: <button type=\"submit\" class=\"btn btn-primary\">…</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    58 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is not visible\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n",
+    "notes": "Error testing page: page.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('button[type=\"submit\"]')\u001b[22m\n\u001b[2m    - locator resolved to 2 elements. Proceeding with the first one: <button type=\"submit\" class=\"btn btn-primary\">…</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    58 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is not visible\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+  },
+  {
+    "page": "assets-edit (edit asset)",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_assets_edit__edit_asset_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "asset-assignment (assign asset to employee)",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_asset_assignment__assign_asset_to_employee_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "add-asset",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_add_asset.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "add-asset",
+    "role": "super_admin",
+    "action": "form submit empty fields",
+    "result": "Pass",
+    "evidence": "super_admin_form_empty_add_asset.png",
+    "notes": "Validation or error message:  D- Sampada\nSUPER ADMIN PORTAL\nDashboard\nEmployee Directory\nAdd Employee\nAssets\nAll Assets\nWarranty Lists\nAdd Asset\nTransfers\nMaintenance\nWorkflows\nAsset Requests\nPending Imports\nSystem\nReports\nArchive\nNotifications\nNotifications\n0\nAccount\nLogout\nDashboard\nOCT 24, 2024\nAdd Asset\n202\nTOTAL ASSETS\n103\nASSIGNED\n50\nAVAILABLE\n32\nUNDER MAINTENANCE\n0\nPENDING REQUESTS\n1\nWARRANTY EXPIRING\nAssets by Department\nEngineering\n342\nIT\n218\nFinance\n156\nHR\n89\nOperations\n74\nOther\n45\nAssets by Category\n202\nTOTAL\nLaptops 34%\nMonitors 21%\nMobile 18%\nServers 12%\nNetwork 9%\nOther 6%\nRecent Activity\nMacBook Pro #LP-0421 assigned to Priya Sharma\n2 hours ago\nDell Server #SV-0032 moved to maintenance\n5 hours ago\nNew inventory batch (24 items) added\nYesterday at 14:30\nLenovo ThinkPad #LP-0401 retired\nYesterday at 11:15\nPending Transfers\n#LP-0389 HP EliteBook 840\nPriya S.\nRohan M.\nPENDING\n#MT-0118 LG UltraWide 34\"\nIT Pool\nKavya R.\nPENDING\n#MB-0087 iPhone 15 Pro\nVikram N.\nHR Pool\nPENDING\nMaintenance Alerts\n#SV-0032 Dell PowerEdge R750\nThermal warning - Rear Fan 2 Failure\n#NW-0044 Cisco Catalyst 9300\nFirmware update required (v14.2)\n#LP-0422 MacBook Pro M3\nBattery capacity below 80% threshold"
+  },
+  {
+    "page": "add-asset",
+    "role": "super_admin",
+    "action": "form submit valid fields",
+    "result": "Pass",
+    "evidence": "super_admin_form_valid_add_asset.png",
+    "notes": "Request submitted successfully"
+  },
+  {
+    "page": "add-issue",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_add_issue.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "add-issue",
+    "role": "super_admin",
+    "action": "form submit empty fields",
+    "result": "Pass",
+    "evidence": "super_admin_form_empty_add_issue.png",
+    "notes": "Empty submission validation"
+  },
+  {
+    "page": "add-issue",
+    "role": "super_admin",
+    "action": "form submit valid fields",
+    "result": "Fail",
+    "evidence": "super_admin_form_valid_add_issue.png",
+    "notes": "Failed to redirect to maintenance page"
+  },
+  {
+    "page": "add-user",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_add_user.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "approvals",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_approvals.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "archive",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_archive.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "employee-directory",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_employee_directory.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "employee-profile",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_employee_profile.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "maintenance",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_maintenance.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "notifications",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_notifications.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "pending-imports",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_pending_imports.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "profile",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_profile.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "profile",
+    "role": "super_admin",
+    "action": "testing exception",
+    "result": "Fail",
+    "evidence": "page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('input[name=\"phone\"]')\u001b[22m\n\u001b[2m    - locator resolved to <input disabled type=\"tel\" name=\"phone\" id=\"phoneInput\" value=\"9876543210\" class=\"form-control\"/>\u001b[22m\n\u001b[2m    - fill(\"9900636688\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    59 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying fill action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n",
+    "notes": "Error testing page: page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('input[name=\"phone\"]')\u001b[22m\n\u001b[2m    - locator resolved to <input disabled type=\"tel\" name=\"phone\" id=\"phoneInput\" value=\"9876543210\" class=\"form-control\"/>\u001b[22m\n\u001b[2m    - fill(\"9900636688\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    59 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying fill action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+  },
+  {
+    "page": "reports",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_reports.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "requests",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_requests.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "tasks",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_tasks.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "transfers",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_transfers.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "warranty-lists",
+    "role": "super_admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "super_admin_load_warranty_lists.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "index / login",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_index___login.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "dashboard (admin view)",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_dashboard__admin_view_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "inventory",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_inventory.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "inventory",
+    "role": "admin",
+    "action": "click export inventory CSV button",
+    "result": "Pass",
+    "evidence": "CSV download",
+    "notes": "Successfully downloaded CSV file to 9d67d676-3596-4490-98ee-68694b7acda9"
+  },
+  {
+    "page": "asset-detail",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_asset_detail.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "assets-new (create asset)",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_assets_new__create_asset_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "assets-new (create asset)",
+    "role": "admin",
+    "action": "testing exception",
+    "result": "Fail",
+    "evidence": "page.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('button[type=\"submit\"]')\u001b[22m\n\u001b[2m    - locator resolved to 2 elements. Proceeding with the first one: <button type=\"submit\" class=\"btn btn-primary\">…</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    58 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is not visible\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n",
+    "notes": "Error testing page: page.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('button[type=\"submit\"]')\u001b[22m\n\u001b[2m    - locator resolved to 2 elements. Proceeding with the first one: <button type=\"submit\" class=\"btn btn-primary\">…</button>\u001b[22m\n\u001b[2m  - attempting click action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m      - element is not visible\u001b[22m\n\u001b[2m    - retrying click action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    58 × waiting for element to be visible, enabled and stable\u001b[22m\n\u001b[2m       - element is not visible\u001b[22m\n\u001b[2m     - retrying click action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+  },
+  {
+    "page": "assets-edit (edit asset)",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_assets_edit__edit_asset_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "asset-assignment (assign asset to employee)",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_asset_assignment__assign_asset_to_employee_.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "add-asset",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_add_asset.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "add-asset",
+    "role": "admin",
+    "action": "form submit empty fields",
+    "result": "Pass",
+    "evidence": "admin_form_empty_add_asset.png",
+    "notes": "Validation or error message:  D- Sampada\nADMIN PORTAL\nDashboard\nEmployee Directory\nAdd Employee\nAssets\nAll Assets\nWarranty Lists\nAdd Asset\nTransfers\nMaintenance\nWorkflows\nAsset Requests\nPending Imports\nSystem\nReports\nNotifications\nNotifications\n0\nAccount\nLogout\nDashboard\nOCT 24, 2024\nAdd Asset\n202\nTOTAL ASSETS\n103\nASSIGNED\n50\nAVAILABLE\n32\nUNDER MAINTENANCE\n0\nPENDING REQUESTS\n1\nWARRANTY EXPIRING\nAssets by Department\nEngineering\n342\nIT\n218\nFinance\n156\nHR\n89\nOperations\n74\nOther\n45\nAssets by Category\n202\nTOTAL\nLaptops 34%\nMonitors 21%\nMobile 18%\nServers 12%\nNetwork 9%\nOther 6%\nRecent Activity\nMacBook Pro #LP-0421 assigned to Priya Sharma\n2 hours ago\nDell Server #SV-0032 moved to maintenance\n5 hours ago\nNew inventory batch (24 items) added\nYesterday at 14:30\nLenovo ThinkPad #LP-0401 retired\nYesterday at 11:15\nPending Transfers\n#LP-0389 HP EliteBook 840\nPriya S.\nRohan M.\nPENDING\n#MT-0118 LG UltraWide 34\"\nIT Pool\nKavya R.\nPENDING\n#MB-0087 iPhone 15 Pro\nVikram N.\nHR Pool\nPENDING\nMaintenance Alerts\n#SV-0032 Dell PowerEdge R750\nThermal warning - Rear Fan 2 Failure\n#NW-0044 Cisco Catalyst 9300\nFirmware update required (v14.2)\n#LP-0422 MacBook Pro M3\nBattery capacity below 80% threshold"
+  },
+  {
+    "page": "add-asset",
+    "role": "admin",
+    "action": "form submit valid fields",
+    "result": "Pass",
+    "evidence": "admin_form_valid_add_asset.png",
+    "notes": "Request submitted successfully"
+  },
+  {
+    "page": "add-issue",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_add_issue.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "add-issue",
+    "role": "admin",
+    "action": "form submit empty fields",
+    "result": "Pass",
+    "evidence": "admin_form_empty_add_issue.png",
+    "notes": "Empty submission validation"
+  },
+  {
+    "page": "add-issue",
+    "role": "admin",
+    "action": "form submit valid fields",
+    "result": "Fail",
+    "evidence": "admin_form_valid_add_issue.png",
+    "notes": "Failed to redirect to maintenance page"
+  },
+  {
+    "page": "add-user",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_add_user.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "approvals",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_approvals.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "archive",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "http://localhost:3001/archive: 403",
+    "notes": "Renders content, Console: [error] Failed to load resource: the server responded with a status of 403 (Forbidden), Navigated via URL"
+  },
+  {
+    "page": "employee-directory",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_employee_directory.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "employee-profile",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_employee_profile.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "maintenance",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_maintenance.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "notifications",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_notifications.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "pending-imports",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_pending_imports.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "profile",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_profile.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "profile",
+    "role": "admin",
+    "action": "testing exception",
+    "result": "Fail",
+    "evidence": "page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('input[name=\"phone\"]')\u001b[22m\n\u001b[2m    - locator resolved to <input disabled type=\"tel\" name=\"phone\" id=\"phoneInput\" value=\"9876543211\" class=\"form-control\"/>\u001b[22m\n\u001b[2m    - fill(\"9900121021\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    59 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying fill action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n",
+    "notes": "Error testing page: page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('input[name=\"phone\"]')\u001b[22m\n\u001b[2m    - locator resolved to <input disabled type=\"tel\" name=\"phone\" id=\"phoneInput\" value=\"9876543211\" class=\"form-control\"/>\u001b[22m\n\u001b[2m    - fill(\"9900121021\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    59 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying fill action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+  },
+  {
+    "page": "reports",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_reports.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "requests",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_requests.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "tasks",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_tasks.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via URL"
+  },
+  {
+    "page": "transfers",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_transfers.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "warranty-lists",
+    "role": "admin",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "admin_load_warranty_lists.png",
+    "notes": "Renders content, Console: [warning] <i data-lucide=\"tool\"></i> icon name was not found in the provided icons object., Navigated via UI"
+  },
+  {
+    "page": "index / login",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_index___login.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "dashboard (admin view)",
+    "role": "employee",
+    "action": "role restriction check to /dashboard",
+    "result": "Fail",
+    "evidence": "employee_blocked_dashboard_(admin_view).png",
+    "notes": "Access allowed! Response status 200"
+  },
+  {
+    "page": "employee-dashboard",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_employee_dashboard.png",
+    "notes": "Renders content, No console errors, Navigated via UI"
+  },
+  {
+    "page": "inventory",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_inventory.png",
+    "notes": "Renders content, No console errors, Navigated via UI"
+  },
+  {
+    "page": "inventory",
+    "role": "employee",
+    "action": "click export inventory CSV button",
+    "result": "Pass",
+    "evidence": "CSV download",
+    "notes": "Successfully downloaded CSV file to ca19c8e2-dd1f-47c3-8b1e-392721c775ee"
+  },
+  {
+    "page": "asset-detail",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "http://localhost:3001/assets/d98b3d15-6951-4597-8996-f6e492e03f87: 403",
+    "notes": "Renders content, Console: [error] Failed to load resource: the server responded with a status of 403 (Forbidden), Navigated via URL"
+  },
+  {
+    "page": "assets-new (create asset)",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_assets_new__create_asset_.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "assets-edit (edit asset)",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "http://localhost:3001/assets/d98b3d15-6951-4597-8996-f6e492e03f87/edit: 403",
+    "notes": "Renders content, Console: [error] Failed to load resource: the server responded with a status of 403 (Forbidden), Navigated via URL"
+  },
+  {
+    "page": "asset-assignment (assign asset to employee)",
+    "role": "employee",
+    "action": "role restriction check to /asset-assignment",
+    "result": "Pass",
+    "evidence": "employee_blocked_asset-assignment_(assign_asset_to_employee).png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  },
+  {
+    "page": "add-asset",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_add_asset.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "add-asset",
+    "role": "employee",
+    "action": "form submit empty fields",
+    "result": "Pass",
+    "evidence": "employee_form_empty_add_asset.png",
+    "notes": "Validation or error message:  D- Sampada\nEMPLOYEE PORTAL\nDashboard\nMy Profile\nAssets\nMy Assets\nAdd Asset Request\nMy Asset Requests\nTransfer Request\nIssues\nMy Issues\nNotifications\nNotifications\n0\nAccount\nLogout\nDashboard\nOCT 24, 2024\nAdd Asset\n5\nTOTAL ASSETS\n4\nASSIGNED\n0\nAVAILABLE\n1\nUNDER MAINTENANCE\n0\nPENDING REQUESTS\n0\nWARRANTY EXPIRING\nAssets by Department\nEngineering\n342\nIT\n218\nFinance\n156\nHR\n89\nOperations\n74\nOther\n45\nAssets by Category\n5\nTOTAL\nLaptops 34%\nMonitors 21%\nMobile 18%\nServers 12%\nNetwork 9%\nOther 6%\nRecent Activity\nMacBook Pro #LP-0421 assigned to Priya Sharma\n2 hours ago\nDell Server #SV-0032 moved to maintenance\n5 hours ago\nNew inventory batch (24 items) added\nYesterday at 14:30\nLenovo ThinkPad #LP-0401 retired\nYesterday at 11:15\nPending Transfers\n#LP-0389 HP EliteBook 840\nPriya S.\nRohan M.\nPENDING\n#MT-0118 LG UltraWide 34\"\nIT Pool\nKavya R.\nPENDING\n#MB-0087 iPhone 15 Pro\nVikram N.\nHR Pool\nPENDING\nMaintenance Alerts\n#SV-0032 Dell PowerEdge R750\nThermal warning - Rear Fan 2 Failure\n#NW-0044 Cisco Catalyst 9300\nFirmware update required (v14.2)\n#LP-0422 MacBook Pro M3\nBattery capacity below 80% threshold"
+  },
+  {
+    "page": "add-asset",
+    "role": "employee",
+    "action": "form submit valid fields",
+    "result": "Pass",
+    "evidence": "employee_form_valid_add_asset.png",
+    "notes": "Request submitted successfully"
+  },
+  {
+    "page": "add-issue",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_add_issue.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "add-issue",
+    "role": "employee",
+    "action": "form submit empty fields",
+    "result": "Pass",
+    "evidence": "employee_form_empty_add_issue.png",
+    "notes": "Empty submission validation"
+  },
+  {
+    "page": "add-issue",
+    "role": "employee",
+    "action": "form submit valid fields",
+    "result": "Fail",
+    "evidence": "employee_form_valid_add_issue.png",
+    "notes": "Failed to redirect to maintenance page"
+  },
+  {
+    "page": "add-user",
+    "role": "employee",
+    "action": "role restriction check to /add-user",
+    "result": "Fail",
+    "evidence": "employee_blocked_add-user.png",
+    "notes": "Access allowed! Response status 200"
+  },
+  {
+    "page": "approvals",
+    "role": "employee",
+    "action": "role restriction check to /approvals",
+    "result": "Pass",
+    "evidence": "employee_blocked_approvals.png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  },
+  {
+    "page": "archive",
+    "role": "employee",
+    "action": "role restriction check to /archive",
+    "result": "Pass",
+    "evidence": "employee_blocked_archive.png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  },
+  {
+    "page": "employee-directory",
+    "role": "employee",
+    "action": "role restriction check to /employee-directory",
+    "result": "Pass",
+    "evidence": "employee_blocked_employee-directory.png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  },
+  {
+    "page": "employee-profile",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "http://localhost:3001/employee-profile?id=033d9b69-8d81-4f9c-aef0-f4fcdb6f16d2: 403",
+    "notes": "Renders content, Console: [error] Failed to load resource: the server responded with a status of 403 (Forbidden), Navigated via URL"
+  },
+  {
+    "page": "maintenance",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_maintenance.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "notifications",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_notifications.png",
+    "notes": "Renders content, No console errors, Navigated via UI"
+  },
+  {
+    "page": "pending-imports",
+    "role": "employee",
+    "action": "role restriction check to /pending-imports",
+    "result": "Pass",
+    "evidence": "employee_blocked_pending-imports.png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  },
+  {
+    "page": "profile",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_profile.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "profile",
+    "role": "employee",
+    "action": "testing exception",
+    "result": "Fail",
+    "evidence": "page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('input[name=\"phone\"]')\u001b[22m\n\u001b[2m    - locator resolved to <input disabled type=\"tel\" name=\"phone\" id=\"phoneInput\" value=\"9850800268\" class=\"form-control\"/>\u001b[22m\n\u001b[2m    - fill(\"9900820662\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    59 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying fill action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n",
+    "notes": "Error testing page: page.fill: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('input[name=\"phone\"]')\u001b[22m\n\u001b[2m    - locator resolved to <input disabled type=\"tel\" name=\"phone\" id=\"phoneInput\" value=\"9850800268\" class=\"form-control\"/>\u001b[22m\n\u001b[2m    - fill(\"9900820662\")\u001b[22m\n\u001b[2m  - attempting fill action\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m    - waiting 20ms\u001b[22m\n\u001b[2m    2 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m      - element is not enabled\u001b[22m\n\u001b[2m    - retrying fill action\u001b[22m\n\u001b[2m      - waiting 100ms\u001b[22m\n\u001b[2m    59 × waiting for element to be visible, enabled and editable\u001b[22m\n\u001b[2m       - element is not enabled\u001b[22m\n\u001b[2m     - retrying fill action\u001b[22m\n\u001b[2m       - waiting 500ms\u001b[22m\n"
+  },
+  {
+    "page": "reports",
+    "role": "employee",
+    "action": "role restriction check to /reports",
+    "result": "Pass",
+    "evidence": "employee_blocked_reports.png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  },
+  {
+    "page": "requests",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_requests.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "tasks",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_tasks.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "transfers",
+    "role": "employee",
+    "action": "render check",
+    "result": "Pass",
+    "evidence": "employee_load_transfers.png",
+    "notes": "Renders content, No console errors, Navigated via URL"
+  },
+  {
+    "page": "warranty-lists",
+    "role": "employee",
+    "action": "role restriction check to /warranty-lists",
+    "result": "Pass",
+    "evidence": "employee_blocked_warranty-lists.png",
+    "notes": "Access blocked correctly with status 403 / Forbidden text"
+  }
+]

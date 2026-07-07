@@ -643,7 +643,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       <!-- Top Bar -->
       <header class="top-bar">
         <div class="breadcrumb">
-          All Assets
+          {% if user.role == 'employee' %}My Assets{% else %}All Assets{% endif %}
         </div>
         <div class="top-bar-actions">
           <div style="position: relative; cursor: pointer; color: var(--text-secondary);">
@@ -655,8 +655,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       <!-- Content Area -->
       <div class="content-area">
         <div class="page-header fade-up delay-1">
-          <h1 class="page-title">Asset Inventory</h1>
-          <p class="page-subtitle">{{ total }} total asset{% if total != 1 %}s{% endif %} in system</p>
+          <h1 class="page-title">{% if user.role == 'employee' %}My Assets{% else %}Asset Inventory{% endif %}</h1>
+          <p class="page-subtitle">{% if user.role == 'employee' %}{{ total }} asset{% if total != 1 %}s{% endif %} assigned to you{% else %}{{ total }} total asset{% if total != 1 %}s{% endif %} in system{% endif %}</p>
         </div>
 
         
@@ -689,13 +689,16 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         </form>
 <!-- Action Bar -->
         <div class="action-bar fade-up delay-2">
-          <div class="action-left"><span style="color:var(--text-secondary); font-size:13px;">Showing live inventory data</span></div>
+          <div class="action-left"><span style="color:var(--text-secondary); font-size:13px;">{% if user.role == 'employee' %}Showing your assigned assets{% else %}Showing live inventory data{% endif %}</span></div>
           
           <div class="action-right" style="display:flex; gap:12px;">
             <a href="/inventory/export" class="btn btn-outline" style="text-decoration:none;">
               <i data-lucide="download" width="16" height="16"></i> Export CSV
             </a>
-            <a href="/assets/new" class="btn btn-primary"><i data-lucide="plus" width="16"></i> Add Asset</a>
+            <a href="/assets/new" class="btn btn-primary">
+              <i data-lucide="{% if user.role == 'employee' %}plus-circle{% else %}plus{% endif %}" width="16"></i>
+              {% if user.role == 'employee' %}Request Asset{% else %}Add Asset{% endif %}
+            </a>
           </div>
         </div>
 
@@ -750,7 +753,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="6" style="text-align: center; color: var(--text-secondary); padding: 32px;">No assets found</td></tr>
+              <tr><td colspan="9" style="text-align: center; color: var(--text-secondary); padding: 32px;">No assets found</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -772,6 +775,43 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
   <script>
     lucide.createIcons();
+
+    // Listen to global SSE db_updated event to soft refresh live inventory
+    document.addEventListener('db_updated', () => {
+        fetch(window.location.href)
+            .then(res => res.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // Update total count in header
+                const newSubtitle = doc.querySelector('.page-subtitle');
+                const oldSubtitle = document.querySelector('.page-subtitle');
+                if (newSubtitle && oldSubtitle) {
+                    oldSubtitle.innerHTML = newSubtitle.innerHTML;
+                }
+
+                // Update table body
+                const newTbody = doc.querySelector('tbody');
+                const oldTbody = document.querySelector('tbody');
+                if (newTbody && oldTbody) {
+                    oldTbody.innerHTML = newTbody.innerHTML;
+                }
+
+                // Update pagination info
+                const newPagInfo = doc.querySelector('.pagination-info');
+                const oldPagInfo = document.querySelector('.pagination-info');
+                if (newPagInfo && oldPagInfo) {
+                    oldPagInfo.innerHTML = newPagInfo.innerHTML;
+                }
+
+                // Re-create icons
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            })
+            .catch(err => console.error('Error soft refreshing inventory:', err));
+    });
   </script>
 
 <script>
