@@ -6,7 +6,7 @@ const dbFile = path.resolve(__dirname, '../database.sqlite');
 const serverScript = path.resolve(__dirname, 'server.js');
 
 async function main() {
-    console.log("=== CognixAsset Startup Sequence ===");
+    console.log("=== D- Sampada Startup Sequence ===");
     
     let shouldSeed = false;
     

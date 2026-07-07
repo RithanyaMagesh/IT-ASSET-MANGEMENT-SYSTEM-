@@ -15,12 +15,10 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
     volumes:
-      - cognix_data:/data
+      - ./:/data
     init: true
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
 
-volumes:
-  cognix_data:

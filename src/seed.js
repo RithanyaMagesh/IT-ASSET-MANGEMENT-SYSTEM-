@@ -35,7 +35,7 @@ async function seedData() {
     const superAdminUserId = uuidv4();
     const superAdminEmpId = uuidv4();
     users.push({ id: superAdminUserId, username: 'admin', password: passwordHash, role: 'super_admin' });
-    employees.push({ id: superAdminEmpId, user_id: superAdminUserId, name: 'Sanjay Kumar', email: 'superadmin@cognixasset.com', phone: '9876543210', department: 'IT', location: 'Bengaluru', status: 'active' });
+    employees.push({ id: superAdminEmpId, user_id: superAdminUserId, name: 'Sanjay Kumar', email: 'superadmin@dsampada-cabs.org', phone: '9876543210', department: 'IT', location: 'Bengaluru', status: 'active' });
 
     // 3 Admins
     for (let i = 0; i < 3; i++) {
@@ -44,7 +44,7 @@ async function seedData() {
         const fname = getRandomItem(firstNames);
         const lname = getRandomItem(lastNames);
         const username = `admin${i+1}`;
-        const email = `${fname.toLowerCase()}.${lname.toLowerCase()}_admin@cognixasset.com`;
+        const email = `${fname.toLowerCase()}.${lname.toLowerCase()}_admin@dsampada-cabs.org`;
         users.push({ id: userId, username: username, password: passwordHash, role: 'admin' });
         employees.push({ id: empId, user_id: userId, name: `${fname} ${lname}`, email: email, phone: `987654321${i+1}`, department: 'IT', location: getRandomItem(locations), status: 'active' });
     }
@@ -56,7 +56,7 @@ async function seedData() {
         const fname = getRandomItem(firstNames);
         const lname = getRandomItem(lastNames);
         const username = `user${i+1}`;
-        const email = `${fname.toLowerCase()}.${lname.toLowerCase()}${i}@cognixasset.com`;
+        const email = `${fname.toLowerCase()}.${lname.toLowerCase()}${i}@dsampada-cabs.org`;
         users.push({ id: userId, username: username, password: passwordHash, role: 'employee' });
         employees.push({ id: empId, user_id: userId, name: `${fname} ${lname}`, email: email, phone: `98${getRandomInt(10000000, 99999999)}`, department: getRandomItem(departments), location: getRandomItem(locations), status: 'active' });
     }

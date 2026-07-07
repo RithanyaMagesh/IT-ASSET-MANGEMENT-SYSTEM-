@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CognixAsset - Requests</title>
+  <title>D- Sampada - Requests</title>
   <style>
 :root {
   --bg-void:         #060A14;
@@ -783,7 +783,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
   <script>
     lucide.createIcons();
     {% if user.role == 'employee' %}
-    setInterval(() => {
+    document.addEventListener('db_updated', () => {
       fetch('/employee/asset-requests/status')
         .then(res => res.json())
         .then(data => {
@@ -804,7 +804,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           });
         })
         .catch(err => console.error('Error fetching statuses:', err));
-    }, 5000);
+    });
     {% endif %}
   </script>
 

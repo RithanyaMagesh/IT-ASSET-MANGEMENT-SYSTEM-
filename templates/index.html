@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CognixAsset - System Access</title>
+  <title>D- Sampada - System Access</title>
   <style>
 :root {
   --bg-void:         #060A14;
@@ -350,16 +350,19 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
 
     .brand-content {
+      display: flex;
+      flex-direction: column;
       max-width: 480px;
       margin: 0 auto;
       z-index: 1;
+      width: 100%;
     }
 
     .brand-logo-container {
       display: flex;
       align-items: center;
-      gap: 16px;
-      margin-bottom: 24px;
+      gap: 8px;
+      margin-bottom: 16px;
     }
 
     .hex-icon {
@@ -384,7 +387,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       flex-direction: column;
       gap: 24px;
       position: relative;
-      padding-left: 20px;
     }
 
     .mini-timeline::before {
@@ -405,12 +407,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
 
     .timeline-dot {
-      position: absolute;
-      left: -20px;
       width: 7px;
       height: 7px;
       border-radius: 50%;
       background-color: var(--border-glow);
+      flex-shrink: 0;
     }
 
     .timeline-item.active .timeline-dot {
@@ -545,27 +546,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     <div class="branding-panel">
       <div class="brand-content">
         <div class="brand-logo-container fade-up delay-1">
-          <i data-lucide="hexagon" class="hex-icon" stroke-width="2" width="48" height="48"></i>
-          <h1 class="brand-title">CognixAsset</h1>
-        </div>
-        <p class="brand-subtitle fade-up delay-2">Intelligent Asset Infrastructure</p>
-        
-        <div class="mini-timeline fade-up delay-3">
-          <div class="timeline-item">
-            <div class="timeline-dot"></div>
-            <span class="timeline-text">Procured</span>
-          </div>
-          <div class="timeline-item">
-            <div class="timeline-dot"></div>
-            <span class="timeline-text">Configured</span>
-          </div>
-          <div class="timeline-item active">
-            <div class="timeline-dot"></div>
-            <span class="timeline-text">Deployed</span>
-          </div>
-          <div class="timeline-item">
-            <div class="timeline-dot"></div>
-            <span class="timeline-text">Maintained</span>
+          <img src="/static/img/logo.png" alt="DRDO Logo" style="height: 120px; margin-right: 15px;" />
+          <div class="title-group" style="display: flex; flex-direction: column; justify-content: center;">
+            <h1 class="brand-title" style="margin-bottom: 5px; line-height: 1.1;">D- Sampada</h1>
+            <p class="brand-subtitle fade-up delay-2" style="margin-top: 0; margin-bottom: 0;">IT ASSET INFRASTRUCTURE</p>
           </div>
         </div>
       </div>
