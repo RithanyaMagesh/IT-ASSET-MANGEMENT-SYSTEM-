@@ -15,7 +15,12 @@ async function waitForHealth(baseUrl, child) {
         try {
             const response = await fetch(`${baseUrl}/api/health`);
             if (response.ok) return;
-        } catch {}
+        } catch (fetchErr) {
+            // Connection refused is expected while server starts; log unexpected errors.
+            if (fetchErr.code && fetchErr.code !== 'ECONNREFUSED') {
+                process.stderr.write(`waitForHealth fetch error: ${fetchErr.message}\n`);
+            }
+        }
         await new Promise(resolve => setTimeout(resolve, 100));
     }
     throw new Error('Server did not become healthy');
@@ -80,7 +85,7 @@ test('fresh deployment supports secure login and authenticated inventory', async
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-test-'));
     const port = 3300 + Math.floor(Math.random() * 500);
     const baseUrl = `http://127.0.0.1:${port}`;
-    const child = spawn(process.execPath, ['server.js'], {
+    const child = spawn(process.execPath, ['src/server.js'], {
         cwd: projectRoot,
         env: {
             ...process.env,
@@ -134,7 +139,7 @@ test('rejected Excel imports are archived and removed from live inventory for co
     const dbPath = path.join(tempDir, 'database.sqlite');
     const port = 3800 + Math.floor(Math.random() * 500);
     const baseUrl = `http://127.0.0.1:${port}`;
-    const child = spawn(process.execPath, ['server.js'], {
+    const child = spawn(process.execPath, ['src/server.js'], {
         cwd: projectRoot,
         env: {
             ...process.env,

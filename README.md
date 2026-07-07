@@ -9,9 +9,10 @@ CognixAsset is a LAN-deployable IT asset management app built with Node.js, Expr
    npm install
    ```
 
-2. Set the required bootstrap password and start the local app:
+2. Set the required bootstrap password, default user password, and start the local app:
    ```bash
    set ADMIN_PASSWORD=ChangeMe12345!
+   set DEFAULT_USER_PASSWORD=ChangeUserPassword123!
    npm start
    ```
 
