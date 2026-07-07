@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CognixAsset - Employee Dashboard</title>
+  <title>D- Sampada - Employee Dashboard</title>
   <style>
 :root {
   --bg-void:         #060A14;
@@ -836,8 +836,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               <div class="hero-greeting">Good morning, {{ employee.username }} 👋</div>
               <div class="hero-sub">Role: {{ employee.role }}</div>
               <div class="hero-tags">
-                <span class="hero-tag hero-tag-ice">{{ stats.total_assets }} assets assigned</span>
-                <span class="hero-tag hero-tag-amber">{{ stats.pending_requests }} requests pending</span>
+                <span id="hero-assets-count" class="hero-tag hero-tag-ice">{{ stats.total_assets }} assets assigned</span>
+                <span id="hero-requests-count" class="hero-tag hero-tag-amber">{{ stats.pending_requests }} requests pending</span>
                 <span class="hero-tag hero-tag-active">All assets healthy</span>
               </div>
             </div>
@@ -871,7 +871,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <i data-lucide="monitor" width="16" height="16"></i>
               </div>
             </div>
-            <div class="kpi-value">{{ stats.total_assets }}</div>
+            <div id="kpi-total-assets" class="kpi-value">{{ stats.total_assets }}</div>
             <div class="kpi-label">My Assets</div>
             <div class="sparkline" style="border-color: var(--accent-ice);"></div>
           </div>
@@ -882,7 +882,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <i data-lucide="clock" width="16" height="16"></i>
               </div>
             </div>
-            <div class="kpi-value">{{ stats.pending_requests }}</div>
+            <div id="kpi-pending-requests" class="kpi-value">{{ stats.pending_requests }}</div>
             <div class="kpi-label">Pending Requests</div>
             <div class="sparkline" style="border-color: var(--accent-amber);"></div>
           </div>
@@ -1145,13 +1145,35 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         .catch(console.error);
     }
 
-    // Fetch immediately on load, then every 5 seconds
+    function fetchNavStats() {
+      fetch('/api/nav-stats')
+        .then(res => res.json())
+        .then(data => {
+            const ha = document.getElementById('hero-assets-count');
+            const hr = document.getElementById('hero-requests-count');
+            const ka = document.getElementById('kpi-total-assets');
+            const kr = document.getElementById('kpi-pending-requests');
+            if (ha) ha.innerText = `${data.total_assets} assets assigned`;
+            if (hr) hr.innerText = `${data.pending_requests} requests pending`;
+            if (ka) ka.innerText = data.total_assets;
+            if (kr) kr.innerText = data.pending_requests;
+        })
+        .catch(console.error);
+    }
+
+    // Fetch immediately on load
     updateClock();
     setInterval(updateClock, 1000);
     fetchMyAssets();
     fetchRequestCounts();
-    setInterval(fetchMyAssets, 5000);
-    setInterval(fetchRequestCounts, 5000);
+    fetchNavStats();
+
+    // Listen to global SSE db_updated event instead of setInterval
+    document.addEventListener('db_updated', () => {
+        fetchMyAssets();
+        fetchRequestCounts();
+        fetchNavStats();
+    });
   </script>
 
   \n</body>\n</html>

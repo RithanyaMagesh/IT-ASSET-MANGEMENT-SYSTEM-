@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CognixAsset - Transfers</title>
+  <title>D- Sampada - Transfers</title>
   <style>
 :root {
   --bg-void:         #060A14;
@@ -742,7 +742,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
   <script>
     lucide.createIcons();
     {% if user.role == 'employee' %}
-    setInterval(() => {
+    document.addEventListener('db_updated', () => {
       fetch('/employee/transfer-requests/status')
         .then(res => res.json())
         .then(data => {
@@ -764,7 +764,23 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           });
         })
         .catch(err => console.error('Error fetching transfer statuses:', err));
-    }, 5000);
+    });
+    {% else %}
+    // Admin soft refresh
+    document.addEventListener('db_updated', () => {
+        fetch(window.location.href)
+            .then(res => res.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                const newTbody = doc.querySelector('tbody');
+                const oldTbody = document.querySelector('tbody');
+                if (newTbody && oldTbody) {
+                    oldTbody.innerHTML = newTbody.innerHTML;
+                }
+            })
+            .catch(console.error);
+    });
     {% endif %}
   </script>
 
