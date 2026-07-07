@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CognixAsset - Dashboard</title>
+  <title>D- Sampada - Dashboard</title>
   <style>
 :root {
   --bg-void:         #060A14;
@@ -604,7 +604,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <i data-lucide="server" width="16" height="16"></i>
                 </div>
               </div>
-              <div class="kpi-value">{{ stats.total_assets }}</div>
+              <div id="kpi-total" class="kpi-value">{{ stats.total_assets }}</div>
               <div class="kpi-label">Total Assets</div>
               <div class="sparkline" style="border-color: var(--accent-ice);"></div>
             </div>
@@ -615,7 +615,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <i data-lucide="user-check" width="16" height="16"></i>
                 </div>
               </div>
-              <div class="kpi-value" style="animation-delay: 0.2s">{{ stats.assigned }}</div>
+              <div id="kpi-assigned" class="kpi-value" style="animation-delay: 0.2s">{{ stats.assigned }}</div>
               <div class="kpi-label">Assigned</div>
               <div class="sparkline" style="border-color: var(--status-active);"></div>
             </div>
@@ -626,7 +626,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <i data-lucide="package" width="16" height="16"></i>
                 </div>
               </div>
-              <div class="kpi-value" style="animation-delay: 0.4s">{{ stats.available }}</div>
+              <div id="kpi-available" class="kpi-value" style="animation-delay: 0.4s">{{ stats.available }}</div>
               <div class="kpi-label">Available</div>
               <div class="sparkline" style="border-color: var(--accent-amber);"></div>
             </div>
@@ -637,7 +637,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <i data-lucide="wrench" width="16" height="16"></i>
                 </div>
               </div>
-              <div class="kpi-value" style="animation-delay: 0.6s">{{ stats.maintenance }}</div>
+              <div id="kpi-maintenance" class="kpi-value" style="animation-delay: 0.6s">{{ stats.maintenance }}</div>
               <div class="kpi-label">Under Maintenance</div>
               <div class="sparkline" style="border-color: var(--status-warn);"></div>
             </div>
@@ -648,7 +648,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <i data-lucide="clock" width="16" height="16"></i>
                 </div>
               </div>
-              <div class="kpi-value" style="animation-delay: 0.8s">{{ stats.pending_requests }}</div>
+              <div id="kpi-pending" class="kpi-value" style="animation-delay: 0.8s">{{ stats.pending_requests }}</div>
               <div class="kpi-label">Pending Requests</div>
               <div class="sparkline" style="border-color: var(--accent-ice);"></div>
             </div>
@@ -687,7 +687,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               <div class="donut-container">
                 <div class="donut-chart" style="{% if category_stats %}background: conic-gradient({% for c in category_stats %}{{ c.color }} {{ c.start_pct }}% {{ c.end_pct }}%{% if not loop.last %}, {% endif %}{% endfor %}){% else %}background: var(--bg-raised){% endif %}">
                   <div class="donut-inner">
-                    <span class="donut-total">{{ stats.total_assets }}</span>
+                    <span id="donut-total" class="donut-total">{{ stats.total_assets }}</span>
                     <span class="donut-label">Total</span>
                   </div>
                 </div>
@@ -835,18 +835,25 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
   })();
 
-  // Live polling for dashboard counts
-  setInterval(() => {
-    fetch('/api/dashboard-counts')
+  // Listen to global SSE db_updated event
+  document.addEventListener('db_updated', () => {
+    fetch('/api/dashboard-stats')
       .then(res => res.json())
       .then(data => {
-        const countEl = document.getElementById('warranty-expiring-count');
-        if (countEl && data.warranty_expiring !== undefined) {
-          countEl.textContent = data.warranty_expiring;
-        }
+        const setVal = (id, val) => {
+            const el = document.getElementById(id);
+            if (el && val !== undefined) el.textContent = val;
+        };
+        setVal('kpi-total', data.total_assets);
+        setVal('kpi-assigned', data.assigned);
+        setVal('kpi-available', data.available);
+        setVal('kpi-maintenance', data.maintenance);
+        setVal('kpi-pending', data.pending_requests);
+        setVal('warranty-expiring-count', data.warranty_expiring);
+        setVal('donut-total', data.total_assets);
       })
-      .catch(err => console.error('Error polling dashboard counts:', err));
-  }, 5000);
+      .catch(err => console.error('Error fetching dashboard stats:', err));
+  });
 </script>
 </body>
 </html>
