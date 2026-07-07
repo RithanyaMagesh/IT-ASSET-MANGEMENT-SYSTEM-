@@ -37,6 +37,17 @@ function dbGet(dbPath, sql, params = []) {
     });
 }
 
+function dbRun(dbPath, sql, params = []) {
+    return new Promise((resolve, reject) => {
+        const db = new sqlite3.Database(dbPath);
+        db.run(sql, params, function(err) {
+            db.close();
+            if (err) reject(err);
+            else resolve(this);
+        });
+    });
+}
+
 function buildImportWorkbookBuffer(assetTag, serialNumber) {
     const workbook = xlsx.utils.book_new();
     const worksheet = xlsx.utils.json_to_sheet([{
@@ -192,4 +203,163 @@ test('rejected Excel imports are archived and removed from live inventory for co
     assert.match(reuploadHtml, /Successfully imported 1/i, stderr);
     const liveAfterReupload = await dbGet(dbPath, `SELECT count(*) as c FROM assets WHERE asset_tag = ? AND status = 'pending'`, ['IMP-REJECT-001']);
     assert.equal(liveAfterReupload.c, 1);
+});
+
+test('employee can successfully submit an asset request with justification', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-req-test-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 4300 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+    
+    // Seed an employee user
+    const bcrypt = require('bcrypt');
+    const empUserId = 'test-emp-user-id';
+    const empEmployeeId = 'test-emp-employee-id';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'testemployee', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Test Employee', 'testemployee@example.com']);
+
+    // Login as the employee
+    const cookie = await login(baseUrl, 'testemployee', 'empPassword123!');
+
+    // Attempt to submit an asset request
+    const response = await fetch(`${baseUrl}/assets`, {
+        method: 'POST',
+        headers: { 
+            cookie,
+            'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({
+            brand: 'Dell',
+            model: 'Latitude 7420',
+            serial_number: 'SN-REQ-123',
+            category: 'Laptop',
+            department: 'Engineering',
+            location: 'Bengaluru',
+            asset_usage_status: 'In Use',
+            in_warranty_status: 'Yes',
+            justification: 'Need high-performance laptop for software development'
+        }),
+        redirect: 'manual'
+    });
+
+    assert.equal(response.status, 302, stderr);
+    assert.equal(response.headers.get('location'), '/requests');
+
+    const reqRow = await dbGet(dbPath, `SELECT count(*) as c FROM requests WHERE category = ?`, ['Laptop']);
+    assert.equal(reqRow.c, 1);
+});
+
+test('admin approving employee request creates specific asset with requested brand, model, and serial', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-approve-test-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 4900 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+    
+    // Seed an employee user
+    const bcrypt = require('bcrypt');
+    const empUserId = 'test-emp-user-id';
+    const empEmployeeId = 'test-emp-employee-id';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'testemployee', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Test Employee', 'testemployee@example.com']);
+
+    // Login as the employee
+    const employeeCookie = await login(baseUrl, 'testemployee', 'empPassword123!');
+
+    // Submit an asset request
+    await fetch(`${baseUrl}/assets`, {
+        method: 'POST',
+        headers: { 
+            cookie: employeeCookie,
+            'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({
+            brand: 'Dell',
+            model: 'Latitude 7420',
+            serial_number: 'SN-REQ-12345',
+            category: 'Laptop',
+            department: 'Engineering',
+            location: 'Bengaluru',
+            asset_usage_status: 'In Use',
+            in_warranty_status: 'Yes',
+            justification: 'Need high-performance laptop for software development'
+        }),
+        redirect: 'manual'
+    });
+
+    // Get the request ID from DB
+    const request = await dbGet(dbPath, `SELECT id FROM requests WHERE category = ?`, ['Laptop']);
+    assert.ok(request.id);
+
+    // Login as admin
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+    // Approve the request
+    const approveResponse = await fetch(`${baseUrl}/requests/${request.id}/approve`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        redirect: 'manual'
+    });
+
+    assert.equal(approveResponse.status, 302, stderr);
+
+    // Verify that the asset was created with the exact requested details
+    const asset = await dbGet(dbPath, `SELECT * FROM assets WHERE current_owner_id = ?`, [empEmployeeId]);
+    assert.ok(asset);
+    assert.equal(asset.brand, 'Dell');
+    assert.equal(asset.model, 'Latitude 7420');
+    assert.equal(asset.serial_number, 'SN-REQ-12345');
+    assert.equal(asset.category, 'Laptop');
+    assert.equal(asset.status, 'assigned');
 });

@@ -151,6 +151,21 @@ function buildAssetArchiveValues(asset, archivedBy, reason, archivedStatus = 're
     ];
 }
 
+function parseRequestJustification(justification) {
+    const details = {};
+    if (!justification) return details;
+    const parts = justification.split(' | ');
+    parts.forEach(part => {
+        const colonIdx = part.indexOf(': ');
+        if (colonIdx !== -1) {
+            const key = part.substring(0, colonIdx).trim().toLowerCase();
+            const val = part.substring(colonIdx + 2).trim();
+            details[key] = val === 'N/A' ? null : val;
+        }
+    });
+    return details;
+}
+
 async function getEmployeeAssets(employeeId) {
     const assets = await query(`
         SELECT a.id, a.asset_tag, a.brand, a.model, a.status, a.created_at as assigned_date,
@@ -1649,29 +1664,66 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
             }
 
             let assignedAssetId = null;
-            const availableAsset = await tx.get(
-                `SELECT id, asset_tag FROM assets WHERE status = 'available' AND category = ? LIMIT 1`,
-                [requestRow.category]
-            );
+            const reqDetails = parseRequestJustification(requestRow.justification);
 
-            if (availableAsset) {
-                assignedAssetId = availableAsset.id;
-                await tx.run(
-                    `UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ? AND status = 'available'`,
-                    [requestRow.employee_id, assignedAssetId]
-                );
-            } else {
+            if (reqDetails.brand && reqDetails.model && reqDetails.serial) {
+                // Verify unique serial
+                const existingAsset = await tx.get(`SELECT id FROM assets WHERE serial_number = ?`, [reqDetails.serial]);
+                if (existingAsset) {
+                    const err = new Error(`An asset with serial number "${reqDetails.serial}" already exists in the inventory.`);
+                    err.statusCode = 400;
+                    throw err;
+                }
+
                 assignedAssetId = uuidv4();
                 const last = await tx.get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
                 const num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
                 const new_asset_tag = `AST-${num + 1}`;
-                const new_serial = `REQ-${assignedAssetId.substring(0,8).toUpperCase()}`;
 
                 await tx.run(
-                    `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                    [assignedAssetId, new_asset_tag, 'Pending Procurement', requestRow.category || 'Unknown', new_serial, requestRow.category || 'Unknown', emp.department, emp.location, 'assigned', requestRow.employee_id]
+                    `INSERT INTO assets (
+                        id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id,
+                        asset_usage_status, in_warranty_status
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?)`,
+                    [
+                        assignedAssetId, 
+                        new_asset_tag, 
+                        reqDetails.brand, 
+                        reqDetails.model, 
+                        reqDetails.serial, 
+                        requestRow.category || 'Unknown', 
+                        reqDetails.department || emp.department, 
+                        reqDetails.location || emp.location, 
+                        requestRow.employee_id,
+                        reqDetails.usage || null,
+                        reqDetails.warranty || null
+                    ]
                 );
+            } else {
+                const availableAsset = await tx.get(
+                    `SELECT id, asset_tag FROM assets WHERE status = 'available' AND category = ? LIMIT 1`,
+                    [requestRow.category]
+                );
+
+                if (availableAsset) {
+                    assignedAssetId = availableAsset.id;
+                    await tx.run(
+                        `UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ? AND status = 'available'`,
+                        [requestRow.employee_id, assignedAssetId]
+                    );
+                } else {
+                    assignedAssetId = uuidv4();
+                    const last = await tx.get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
+                    const num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
+                    const new_asset_tag = `AST-${num + 1}`;
+                    const new_serial = `REQ-${assignedAssetId.substring(0,8).toUpperCase()}`;
+
+                    await tx.run(
+                        `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        [assignedAssetId, new_asset_tag, 'Pending Procurement', requestRow.category || 'Unknown', new_serial, requestRow.category || 'Unknown', emp.department, emp.location, 'assigned', requestRow.employee_id]
+                    );
+                }
             }
 
             await tx.run(

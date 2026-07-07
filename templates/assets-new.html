@@ -644,9 +644,9 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       <!-- Top Bar -->
       <header class="top-bar">
         <div class="breadcrumb">
-          <a href="/inventory" style="color: var(--text-secondary); text-decoration:none;">All Assets</a>
+          <a href="/inventory" style="color: var(--text-secondary); text-decoration:none;">{% if user.role == 'employee' %}My Assets{% else %}All Assets{% endif %}</a>
           <span style="color: var(--text-disabled); margin: 0 8px;">/</span>
-          Add Asset
+          {% if user.role == 'employee' %}Request Asset{% else %}Add Asset{% endif %}
         </div>
         <div class="top-bar-actions">
           <span class="top-bar-date" id="current-date"></span>
@@ -655,8 +655,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
       <div class="content-area">
         <div class="page-header fade-up delay-1">
-          <h1 class="page-title">Add New Asset</h1>
-          <p class="page-subtitle">Register a new asset in the inventory system</p>
+          <h1 class="page-title">{% if user.role == 'employee' %}Request New Asset{% else %}Add New Asset{% endif %}</h1>
+          <p class="page-subtitle">{% if user.role == 'employee' %}Submit a request for a new asset{% else %}Register a new asset in the inventory system{% endif %}</p>
         </div>
 
         {% if importSummary %}
@@ -679,10 +679,12 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         {% endif %}
 
         <!-- Tab Controls -->
+        {% if user.role != 'employee' %}
         <div class="fade-up delay-2" style="margin-bottom: 20px; display: flex; gap: 10px;">
           <button id="tab-manual" class="btn btn-primary" onclick="switchTab('manual')">Manual Entry</button>
           <button id="tab-import" class="btn btn-outline" onclick="switchTab('import')">Import from Excel</button>
         </div>
+        {% endif %}
 
         <script>
           function switchTab(tab) {
@@ -707,6 +709,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         </script>
 
         <!-- Import Form Container -->
+        {% if user.role != 'employee' %}
         <div id="form-import" class="card fade-up delay-2" style="max-width: 800px; display: none;">
           <h2 style="margin-bottom: 16px;">Import Assets from Excel</h2>
           <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 14px;">
@@ -724,6 +727,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             </div>
           </form>
         </div>
+        {% endif %}
 
         <div id="form-manual" class="card fade-up delay-2" style="max-width: 800px;">
           <form method="POST" action="/assets">
@@ -864,8 +868,15 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </div>
             </div>
 
+            {% if user.role == 'employee' %}
+            <div style="margin-top:24px;">
+              <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Justification *</label>
+              <textarea name="justification" required placeholder="Please explain why you are requesting this asset..." style="width:100%; min-height:100px; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none; resize:vertical; transition: border-color 0.2s;">{{ values.justification }}</textarea>
+            </div>
+            {% endif %}
+
             <div style="display:flex; gap:12px; margin-top:28px;">
-              <button type="submit" class="btn btn-primary"><i data-lucide="plus" width="16"></i> Add Asset</button>
+              <button type="submit" class="btn btn-primary"><i data-lucide="plus" width="16"></i> {% if user.role == 'employee' %}Submit Request{% else %}Add Asset{% endif %}</button>
               <a href="/inventory" class="btn btn-outline">Cancel</a>
             </div>
           </form>
