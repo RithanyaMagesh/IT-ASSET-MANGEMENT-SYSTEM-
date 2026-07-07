@@ -1,8 +1,8 @@
 <aside class="sidebar">
     <div class="sidebar-header">
       <div class="logo">
-        <div class="logo-icon"></div>
-        <span>CognixAsset</span>
+        <img src="/static/img/logo.png" alt="DRDO Logo" class="logo-icon" style="background: none; border-radius: 0; width: 72px; height: 72px; margin-right: 10px;" />
+        <span>D- Sampada</span>
       </div>
       <div style="font-size: 0.75rem; color: #94a3b8; margin-top: 5px; text-align: center; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">
         {% if user.role == 'employee' %} Employee Portal
@@ -120,3 +120,18 @@
       </a>
     </nav>
 </aside>
+
+<script>
+    if (!window.sseConnected) {
+        window.sseConnected = true;
+        const evtSource = new EventSource('/api/events');
+        evtSource.onmessage = function(event) {
+            try {
+                const data = JSON.parse(event.data);
+                if (data.type === 'db_changed') {
+                    document.dispatchEvent(new CustomEvent('db_updated'));
+                }
+            } catch(e) {}
+        };
+    }
+</script>

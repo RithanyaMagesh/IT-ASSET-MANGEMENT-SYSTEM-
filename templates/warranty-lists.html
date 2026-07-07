@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CognixAsset - Warranty Lists</title>
+  <title>D- Sampada - Warranty Lists</title>
   <style>
 :root {
   --bg-void:         #060A14;
@@ -754,7 +754,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
   })();
 
     // Warranty Polling
-    setInterval(() => {
+    document.addEventListener('db_updated', () => {
       const params = new URLSearchParams(window.location.search);
       fetch('/api/warranty-status?' + params.toString())
         .then(res => res.json())
@@ -802,7 +802,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           tbody.innerHTML = html;
         })
         .catch(err => console.error('Error polling warranty status:', err));
-    }, 5000);
+    });
   </script>
 </body>
 </html>

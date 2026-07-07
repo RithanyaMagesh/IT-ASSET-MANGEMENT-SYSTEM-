@@ -1,6 +1,7 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
+const dbEvents = require('./events');
 
 const dbPath = path.resolve(process.env.DB_PATH || path.join(__dirname, '../database.sqlite'));
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -292,6 +293,15 @@ function initDB() {
     });
 }
 
+// Helper to trigger SSE events on mutations
+function notify(sql) {
+    if (!sql) return;
+    const uc = sql.trim().toUpperCase();
+    if (uc.startsWith('INSERT') || uc.startsWith('UPDATE') || uc.startsWith('DELETE')) {
+        dbEvents.emit('db_changed');
+    }
+}
+
 // Wrapper for async queries
 const query = (sql, params = []) => {
     return new Promise((resolve, reject) => {
@@ -306,7 +316,10 @@ const run = (sql, params = []) => {
     return new Promise((resolve, reject) => {
         db.run(sql, params, function(err) {
             if (err) reject(err);
-            else resolve(this);
+            else {
+                resolve(this);
+                notify(sql);
+            }
         });
     });
 };
@@ -323,7 +336,13 @@ const get = (sql, params = []) => {
 function transaction(work) {
     return new Promise((resolve, reject) => {
         const txRun = (sql, params = []) => new Promise((res, rej) => {
-            db.run(sql, params, function(err) { if (err) rej(err); else res(this); });
+            db.run(sql, params, function(err) { 
+                if (err) rej(err); 
+                else {
+                    res(this); 
+                    notify(sql);
+                }
+            });
         });
         const txGet = (sql, params = []) => new Promise((res, rej) => {
             db.get(sql, params, (err, row) => { if (err) rej(err); else res(row); });

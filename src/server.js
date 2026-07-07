@@ -6,6 +6,7 @@ const bcrypt = require('bcrypt');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const { db, initDB, query, get, run, transaction } = require('./db');
+const dbEvents = require('./events');
 const multer = require('multer');
 const xlsx = require('xlsx');
 const rateLimit = require('express-rate-limit'); // Add import
@@ -292,6 +293,35 @@ app.get('/logout', (req, res) => {
 // ============================================================
 // Health Check
 // ============================================================
+// ============================================================
+// Server-Sent Events (SSE)
+// ============================================================
+app.get('/api/events', requireAuth, (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    const sendEvent = () => res.write(`data: {"type": "db_changed"}\n\n`);
+    dbEvents.on('db_changed', sendEvent);
+
+    const heartbeat = setInterval(() => res.write(`:\n\n`), 30000);
+
+    req.on('close', () => {
+        dbEvents.off('db_changed', sendEvent);
+        clearInterval(heartbeat);
+    });
+});
+
+app.get('/api/nav-stats', requireAuth, async (req, res) => {
+    try {
+        const stats = await getNavStats(req.user, req.employee);
+        res.json(stats);
+    } catch (e) {
+        res.status(500).json({error: 'db error'});
+    }
+});
+
 app.get('/api/health', async (req, res) => {
     try {
         const { count: assets } = await get(`SELECT count(*) as count FROM assets`);
@@ -562,6 +592,28 @@ app.get('/api/warranty-status', requireAuth, requireRole(['admin', 'super_admin'
         
         res.json(mappedAssets);
     } catch (err) {
+        res.status(500).json({ error: "Internal error" });
+    }
+});
+
+app.get('/api/dashboard-stats', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
+        res.json(stats);
+    } catch (err) {
+        console.error("Error in /api/dashboard-stats:", err);
         res.status(500).json({ error: "Internal error" });
     }
 });
@@ -1307,7 +1359,7 @@ app.get('/employee-profile', requireAuth, async (req, res) => {
     const employee = await get(`SELECT * FROM employees WHERE id = ?`, [id]);
     if (!employee) return res.status(404).send('Employee not found');
     const assigned_assets = await query(
-        `SELECT * FROM assets WHERE current_owner_id = ? ORDER BY created_at DESC`, [id]
+        `SELECT * FROM assets WHERE current_owner_id = ? AND status NOT IN ('pending', 'rejected') ORDER BY created_at DESC`, [id]
     );
     const emp_requests = await query(
         `SELECT * FROM requests WHERE employee_id = ? ORDER BY requested_date DESC LIMIT 10`, [id]
@@ -1399,10 +1451,12 @@ app.post('/maintenance/:id/status', requireAuth, async (req, res) => {
                 [status, status, req.params.id]
             );
             if (status === 'completed') {
-                await tx.run(`UPDATE assets SET status = 'available' WHERE id = ? AND status = 'maintenance'`, [ticket.asset_id]);
+                const asset = await tx.get(`SELECT current_owner_id FROM assets WHERE id = ?`, [ticket.asset_id]);
+                const newStatus = (asset && asset.current_owner_id) ? 'assigned' : 'available';
+                await tx.run(`UPDATE assets SET status = ? WHERE id = ? AND status = 'maintenance'`, [newStatus, ticket.asset_id]);
                 await tx.run(
                     `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-                    [uuidv4(), ticket.asset_id, 'Maintenance End', 'Maintenance completed, asset returned to available.', req.user.id]
+                    [uuidv4(), ticket.asset_id, 'Maintenance End', `Maintenance completed, asset returned to ${newStatus}.`, req.user.id]
                 );
             }
         });
@@ -1767,7 +1821,7 @@ app.get('/employee/asset-requests/status', requireAuth, async (req, res) => {
                     aa.asset_tag as fulfilled_asset_tag
              FROM asset_archive aa
              WHERE aa.source_type = 'excel_import'
-               AND (aa.source_user_id = ? OR aa.user_name = ? OR aa.department = ? OR aa.archived_by = ?)
+               AND (aa.source_user_id = ? OR aa.user_name = ? OR aa.archived_by = ?)
                AND aa.status = 'rejected'`,
             [
                 req.employee.id || 'none',
@@ -1775,7 +1829,6 @@ app.get('/employee/asset-requests/status', requireAuth, async (req, res) => {
                 req.employee.id || 'none',
                 req.user.id,
                 req.employee.name || 'none',
-                req.employee.department || 'none',
                 req.user.id
             ]
         );
