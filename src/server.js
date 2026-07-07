@@ -17,10 +17,10 @@ const upload = multer({
 const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const COOKIE_SECURE = process.env.COOKIE_SECURE === '1';
-const JWT_SECRET = process.env.JWT_SECRET || (IS_PRODUCTION ? null : 'development-only-change-me');
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'test' ? 'development-only-change-me' : null);
 
-if (!JWT_SECRET || (IS_PRODUCTION && JWT_SECRET.length < 32)) {
-    throw new Error('JWT_SECRET must contain at least 32 characters when NODE_ENV=production');
+if (!JWT_SECRET || (process.env.NODE_ENV === 'production' && JWT_SECRET.length < 32)) {
+    throw new Error('JWT_SECRET must contain at least 32 characters when NODE_ENV=production, or be set in other environments (except NODE_ENV=test)');
 }
 
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
@@ -1316,7 +1316,11 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
         }
 
         const user_id = uuidv4();
-        const temporaryPassword = process.env.DEFAULT_USER_PASSWORD || 'Welcome123!';
+        const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || !process.env.NODE_ENV;
+        const temporaryPassword = process.env.DEFAULT_USER_PASSWORD || (isDevOrTest ? 'Welcome123!' : null);
+        if (!temporaryPassword) {
+            throw new Error('DEFAULT_USER_PASSWORD environment variable must be set in production/non-dev mode.');
+        }
         const passwordHash = await bcrypt.hash(temporaryPassword, 12);
         await run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
         

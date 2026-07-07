@@ -4,3 +4,7 @@ __pycache__/
 *.log
 cookies.txt
 .env
+database.sqlite
+database.sqlite-wal
+database.sqlite-shm
+
