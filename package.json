@@ -4,10 +4,10 @@
   "description": "A local-first IT asset management app built with Express, Nunjucks, and SQLite.",
   "main": "index.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node start-dev.js",
+    "start": "node src/server.js",
+    "dev": "node src/start-dev.js",
     "test": "node --test test/*.test.js",
-    "check": "node --check server.js && node --check db.js"
+    "check": "node --check src/server.js && node --check src/db.js"
   },
   "engines": {
     "node": ">=22 <23"

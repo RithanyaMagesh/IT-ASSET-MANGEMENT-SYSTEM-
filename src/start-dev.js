@@ -2,7 +2,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const dbFile = path.resolve(__dirname, 'database.sqlite');
+const dbFile = path.resolve(__dirname, '../database.sqlite');
 const serverScript = path.resolve(__dirname, 'server.js');
 
 async function main() {
