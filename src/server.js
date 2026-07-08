@@ -280,7 +280,11 @@ const requireAuth = async (req, res, next) => {
         );
         if (!user) throw new Error('User not found');
         req.user = user;
-        req.employee = { id: user.emp_id, name: user.emp_name, department: user.emp_department };
+        req.employee = {
+            id: user.emp_id || 'none',
+            name: user.emp_name || user.username,
+            department: user.emp_department || 'none'
+        };
         res.locals.user = {
             id: user.id,
             username: user.username,
@@ -339,9 +343,23 @@ const requireRole = (roles) => {
 
 /**
  * GET /
- * Root route redirects to the home dashboard page.
+ * Renders the landing page if not authenticated, or redirects based on user role.
  */
-app.get('/', (req, res) => res.redirect('/dashboard'));
+app.get('/', (req, res) => {
+    const token = req.cookies.token;
+    if (token) {
+        try {
+            const decoded = jwt.verify(token, JWT_SECRET);
+            if (decoded.role === 'employee') {
+                return res.redirect('/portal');
+            }
+            return res.redirect('/dashboard');
+        } catch (err) {
+            // invalid token, fall through to render landing page
+        }
+    }
+    res.render('landing-page.html');
+});
 
 /**
  * GET /login
@@ -492,9 +510,9 @@ app.post('/portal/request-service', requireAuth, requireRole(['employee']), asyn
             );
 
             await tx.run(
-                `INSERT INTO approvals (id, request_id, approver_role, status)
+                `INSERT INTO approvals (id, request_id, request_type, status)
                  VALUES (?, ?, ?, 'pending')`,
-                [uuidv4(), reqId, 'it_admin']
+                [uuidv4(), reqId, 'Service Request']
             );
         });
         res.json({ success: true, message: 'Service request submitted successfully' });
@@ -518,9 +536,9 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
             );
 
             await tx.run(
-                `INSERT INTO approvals (id, request_id, approver_role, status)
+                `INSERT INTO approvals (id, request_id, request_type, status)
                  VALUES (?, ?, ?, 'pending')`,
-                [uuidv4(), reqId, 'it_admin']
+                [uuidv4(), reqId, 'Form Submission']
             );
         });
         res.json({ success: true, message: 'Form submitted successfully' });
@@ -536,11 +554,25 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
 
 /**
  * GET /dashboard
- * Directs user to employee-dashboard.html or dashboard.html (admin dashboard) based on their role.
- * Calculates summary metrics, departments, and category percentages for charts.
+ * Acts as a router route that redirects authenticated users to their specific dashboard based on role.
  */
 app.get('/dashboard', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') {
+        return res.redirect('/portal');
+    } else if (req.user.role === 'admin') {
+        return res.redirect('/admin/assets');
+    } else if (req.user.role === 'super_admin') {
+        return res.redirect('/superadmin/assets');
+    }
+    res.redirect('/portal');
+});
+
+/**
+ * GET /employee/assets
+ * Renders the dashboard page containing information about assets owned/assigned to the logged-in employee.
+ */
+app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
         const emp_id = req.employee.id || 'none';
         
         // Retrieve assets owned by this specific employee
@@ -614,120 +646,174 @@ app.get('/dashboard', requireAuth, async (req, res) => {
             asset_request_counts,
             transfer_request_counts
         });
+    } catch (err) {
+        console.error('Error loading employee assets:', err);
+        res.status(500).send('Error loading employee assets');
+    }
 });
 
+/**
+ * GET /admin/assets
+ * Renders the dashboard page containing overview stats of all active assets for admins.
+ */
 app.get('/admin/assets', requireAuth, requireRole(['admin']), async (req, res) => {
-    const stats = {};
-    stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
-    stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
-    stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
-    stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
-    stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
-    stats.warranty_expiring = (await get(
-        `SELECT count(*) as c
-         FROM assets a
-         WHERE ${WARRANTY_ENABLED_EXPR}
-           AND a.status NOT IN ('pending', 'rejected')
-           AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
-    )).c;
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
 
-    const recent_assets = await query(`
-        SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
-        FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
-        WHERE a.status NOT IN ('pending', 'rejected')
-        ORDER BY a.created_at DESC LIMIT 5
-    `);
-    const recent_requests = await query(`
-        SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
-        FROM requests r JOIN employees e ON r.employee_id = e.id
-        WHERE r.status = 'pending'
-        ORDER BY r.requested_date DESC LIMIT 5
-    `);
+        const recent_assets = await query(`
+            SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+            FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')
+            ORDER BY a.created_at DESC LIMIT 5
+        `);
+        const recent_requests = await query(`
+            SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+            FROM requests r JOIN employees e ON r.employee_id = e.id
+            WHERE r.status = 'pending'
+            ORDER BY r.requested_date DESC LIMIT 5
+        `);
 
-    const department_stats_raw = await query(`
-        SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
-        FROM assets
-        WHERE status NOT IN ('pending', 'rejected')
-        GROUP BY name
-        ORDER BY value DESC
-        LIMIT 5
-    `);
-    let max_dept_value = 0;
-    for (let d of department_stats_raw) {
-        if (d.value > max_dept_value) max_dept_value = d.value;
+        // Fetch department representation stats for visualization
+        const department_stats_raw = await query(`
+            SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 5
+        `);
+        let max_dept_value = 0;
+        for (let d of department_stats_raw) {
+            if (d.value > max_dept_value) max_dept_value = d.value;
+        }
+        const department_stats = department_stats_raw.map(d => ({
+            ...d,
+            percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
+        }));
+
+        // Fetch category counts and assign chart-color styling percentages
+        const category_stats_raw = await query(`
+            SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 6
+        `);
+        const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
+        let current_percent_sum = 0;
+        const category_stats = category_stats_raw.map((c, i) => {
+            let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
+            let start_pct = current_percent_sum;
+            current_percent_sum += pct;
+            return {
+                ...c,
+                color: colors[i % colors.length],
+                percent: pct,
+                start_pct: start_pct,
+                end_pct: current_percent_sum
+            };
+        });
+
+        res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
+    } catch (err) {
+        console.error('Error loading admin dashboard:', err);
+        res.status(500).send('Error loading dashboard');
     }
+});
 
-    // Admin Dashboard flow
-    const stats = {};
-    stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
-    stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
-    stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
-    stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
-    stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
-    stats.warranty_expiring = (await get(
-        `SELECT count(*) as c
-         FROM assets a
-         WHERE ${WARRANTY_ENABLED_EXPR}
-           AND a.status NOT IN ('pending', 'rejected')
-           AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
-    )).c;
+/**
+ * GET /superadmin/assets
+ * Renders the dashboard page containing overview stats of all active assets for super_admins.
+ */
+app.get('/superadmin/assets', requireAuth, requireRole(['super_admin']), async (req, res) => {
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
 
-    const recent_assets = await query(`
-        SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
-        FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
-        WHERE a.status NOT IN ('pending', 'rejected')
-        ORDER BY a.created_at DESC LIMIT 5
-    `);
-    const recent_requests = await query(`
-        SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
-        FROM requests r JOIN employees e ON r.employee_id = e.id
-        WHERE r.status = 'pending'
-        ORDER BY r.requested_date DESC LIMIT 5
-    `);
+        const recent_assets = await query(`
+            SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+            FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')
+            ORDER BY a.created_at DESC LIMIT 5
+        `);
+        const recent_requests = await query(`
+            SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+            FROM requests r JOIN employees e ON r.employee_id = e.id
+            WHERE r.status = 'pending'
+            ORDER BY r.requested_date DESC LIMIT 5
+        `);
 
-    // Fetch department representation stats for visualization
-    const department_stats_raw = await query(`
-        SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
-        FROM assets
-        WHERE status NOT IN ('pending', 'rejected')
-        GROUP BY name
-        ORDER BY value DESC
-        LIMIT 5
-    `);
-    let max_dept_value = 0;
-    for (let d of department_stats_raw) {
-        if (d.value > max_dept_value) max_dept_value = d.value;
+        // Fetch department representation stats for visualization
+        const department_stats_raw = await query(`
+            SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 5
+        `);
+        let max_dept_value = 0;
+        for (let d of department_stats_raw) {
+            if (d.value > max_dept_value) max_dept_value = d.value;
+        }
+        const department_stats = department_stats_raw.map(d => ({
+            ...d,
+            percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
+        }));
+
+        // Fetch category counts and assign chart-color styling percentages
+        const category_stats_raw = await query(`
+            SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 6
+        `);
+        const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
+        let current_percent_sum = 0;
+        const category_stats = category_stats_raw.map((c, i) => {
+            let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
+            let start_pct = current_percent_sum;
+            current_percent_sum += pct;
+            return {
+                ...c,
+                color: colors[i % colors.length],
+                percent: pct,
+                start_pct: start_pct,
+                end_pct: current_percent_sum
+            };
+        });
+
+        res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
+    } catch (err) {
+        console.error('Error loading superadmin dashboard:', err);
+        res.status(500).send('Error loading dashboard');
     }
-    const department_stats = department_stats_raw.map(d => ({
-        ...d,
-        percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
-    }));
-
-    // Fetch category counts and assign chart-color styling percentages
-    const category_stats_raw = await query(`
-        SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
-        FROM assets
-        WHERE status NOT IN ('pending', 'rejected')
-        GROUP BY name
-        ORDER BY value DESC
-        LIMIT 6
-    `);
-    const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
-    let current_percent_sum = 0;
-    const category_stats = category_stats_raw.map((c, i) => {
-        let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
-        let start_pct = current_percent_sum;
-        current_percent_sum += pct;
-        return {
-            ...c,
-            color: colors[i % colors.length],
-            percent: pct,
-            start_pct: start_pct,
-            end_pct: current_percent_sum
-        };
-    });
-
-    res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
 });
 
 // ============================================================
@@ -1372,23 +1458,25 @@ app.post('/assets', requireAuth, async (req, res) => {
 
         const id = uuidv4();
         
-        await run(
-            `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
-            sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-            system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-            network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?)`,
-            [id, asset_tag, brand, model, serial_number, category,
-             purchase_date || null, warranty_date || null,
-             parseFloat(purchase_cost) || 0, department, location, final_status,
-             sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-             system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-             network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue]
-        );
-        await run(
-            `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-            [uuidv4(), id, 'Added', `Asset ${asset_tag} added to inventory.`, req.user.id]
-        );
+        await transaction(async (tx) => {
+            await tx.run(
+                `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
+                sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?)`,
+                [id, asset_tag, brand, model, serial_number, category,
+                 purchase_date || null, warranty_date || null,
+                 parseFloat(purchase_cost) || 0, department, location, final_status,
+                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue]
+            );
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), id, 'Added', `Asset ${asset_tag} added to inventory.`, req.user.id]
+            );
+        });
         res.redirect('/inventory');
     } catch (err) {
         console.error('Create asset error:', err.message);
@@ -1447,24 +1535,26 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
     });
 
     try {
-        await run(
-            `UPDATE assets SET brand=?, model=?, serial_number=?, category=?, department=?, location=?,
-             purchase_date=?, warranty_date=?, purchase_cost=?, status=?, hasWarranty=?, warrantyExpiryDate=?,
-             sl_no=?, monitor_make=?, monitor_serial_no=?, asset_owner_pl_no=?, asset_usage_status=?, in_warranty_status=?,
-             system_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
-             network_type=?, drona_domain=?, os_version=?, antivirus_status=?, usb_status=?, admin_privilege=?
-             WHERE id=?`,
-            [brand, model, serial_number, category, department, location,
-             purchase_date || null, warranty_date || null, parseFloat(purchase_cost) || 0, status, hasWarrantyValue, warrantyExpiryValue,
-             sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-             system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-             network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
-             req.params.id]
-        );
-        await run(
-            `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-            [uuidv4(), req.params.id, 'Updated', `Asset details updated by ${req.user.username}.`, req.user.id]
-        );
+        await transaction(async (tx) => {
+            await tx.run(
+                `UPDATE assets SET brand=?, model=?, serial_number=?, category=?, department=?, location=?,
+                 purchase_date=?, warranty_date=?, purchase_cost=?, status=?, hasWarranty=?, warrantyExpiryDate=?,
+                 sl_no=?, monitor_make=?, monitor_serial_no=?, asset_owner_pl_no=?, asset_usage_status=?, in_warranty_status=?,
+                 system_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
+                 network_type=?, drona_domain=?, os_version=?, antivirus_status=?, usb_status=?, admin_privilege=?
+                 WHERE id=?`,
+                [brand, model, serial_number, category, department, location,
+                 purchase_date || null, warranty_date || null, parseFloat(purchase_cost) || 0, status, hasWarrantyValue, warrantyExpiryValue,
+                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
+                 req.params.id]
+            );
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Updated', `Asset details updated by ${req.user.username}.`, req.user.id]
+            );
+        });
         res.redirect(`/assets/${req.params.id}`);
     } catch (err) {
         const asset = await get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
@@ -1638,11 +1728,13 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             throw new Error('DEFAULT_USER_PASSWORD environment variable must be set in production/non-dev mode.');
         }
         const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-        await run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
-        
-        const emp_id = uuidv4();
-        await run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-                  [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+        await transaction(async (tx) => {
+            await tx.run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
+            
+            const emp_id = uuidv4();
+            await tx.run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+                      [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+        });
                   
         res.redirect('/employees');
     } catch (err) {
@@ -1802,15 +1894,17 @@ app.post('/requests', requireAuth, async (req, res) => {
         const fullJustification = `[Priority: ${priority}] ${justification}`;
         
         const reqId = uuidv4();
-        await run(
-            `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, ?, ?, ?, 'pending')`,
-            [reqId, req.employee.id, 'Asset Request', category, fullJustification]
-        );
-        
-        await run(
-            `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, ?, 'pending')`,
-            [uuidv4(), reqId, 'Asset Request']
-        );
+        await transaction(async (tx) => {
+            await tx.run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Asset Request', category, fullJustification]
+            );
+            
+            await tx.run(
+                `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'Asset Request']
+            );
+        });
         
         return res.render('add-asset.html', { success: 'Asset request submitted successfully.' });
     } catch (err) {
