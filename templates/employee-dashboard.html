@@ -813,7 +813,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     <main class="main-content">
       <!-- Top Bar -->
       <header class="top-bar">
-        <div class="breadcrumb">
+        <div class="breadcrumb" style="display: flex; align-items: center; gap: 8px;">
+          <a href="/portal" style="color: var(--text-secondary); text-decoration: none; display: flex; align-items: center; gap: 4px;">
+            <i data-lucide="arrow-left" width="16"></i> Back
+          </a>
+          <span style="color: var(--text-secondary);">/</span>
           My Dashboard
         </div>
         <div class="top-bar-actions">

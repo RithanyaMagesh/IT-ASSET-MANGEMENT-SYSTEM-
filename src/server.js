@@ -383,7 +383,7 @@ app.post('/login', loginLimiter, async (req, res) => {
             secure: COOKIE_SECURE,
             maxAge: 24 * 60 * 60 * 1000
         });
-        res.redirect('/dashboard');
+        res.redirect('/portal');
     } catch (err) {
         res.render('index.html', { error: 'System error' });
     }
@@ -450,6 +450,83 @@ app.get('/api/health', async (req, res) => {
         res.json({ status: 'ok', database: 'connected', assets, employees, uptime: process.uptime() });
     } catch (e) {
         res.status(500).json({ status: 'error', database: 'disconnected' });
+    }
+});
+
+// ============================================================
+// Employee Portal
+// ============================================================
+app.get('/portal', requireAuth, async (req, res) => {
+    try {
+        const stats = await getNavStats(req.user, req.employee);
+        
+        // Fetch assigned assets for the employee to show in dropdowns
+        const assignedAssets = req.employee ? await query(
+            `SELECT id, asset_tag, brand, model FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
+            [req.employee.id]
+        ) : [];
+
+        res.render('employee-portal.html', {
+            user: req.user,
+            employee: req.employee,
+            stats,
+            assignedAssets
+        });
+    } catch (err) {
+        console.error('Error loading portal:', err);
+        res.status(500).send('Error loading portal');
+    }
+});
+
+app.post('/portal/request-service', requireAuth, requireRole(['employee']), async (req, res) => {
+    const { service_type, category, details, priority } = req.body;
+    try {
+        await transaction(async (tx) => {
+            const reqId = uuidv4();
+            const justification = JSON.stringify({ service_type, details });
+            
+            await tx.run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status)
+                 VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Service Request', category, justification]
+            );
+
+            await tx.run(
+                `INSERT INTO approvals (id, request_id, approver_role, status)
+                 VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'it_admin']
+            );
+        });
+        res.json({ success: true, message: 'Service request submitted successfully' });
+    } catch (err) {
+        console.error('Error submitting service request:', err);
+        res.status(500).json({ success: false, error: 'Failed to submit request' });
+    }
+});
+
+app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (req, res) => {
+    const { form_name, form_data } = req.body;
+    try {
+        await transaction(async (tx) => {
+            const reqId = uuidv4();
+            const justification = JSON.stringify({ form_name, ...form_data });
+            
+            await tx.run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status)
+                 VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Form Submission', 'Admin', justification]
+            );
+
+            await tx.run(
+                `INSERT INTO approvals (id, request_id, approver_role, status)
+                 VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'it_admin']
+            );
+        });
+        res.json({ success: true, message: 'Form submitted successfully' });
+    } catch (err) {
+        console.error('Error submitting form:', err);
+        res.status(500).json({ success: false, error: 'Failed to submit form' });
     }
 });
 
@@ -537,6 +614,47 @@ app.get('/dashboard', requireAuth, async (req, res) => {
             asset_request_counts,
             transfer_request_counts
         });
+});
+
+app.get('/admin/assets', requireAuth, requireRole(['admin']), async (req, res) => {
+    const stats = {};
+    stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+    stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+    stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+    stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+    stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+    stats.warranty_expiring = (await get(
+        `SELECT count(*) as c
+         FROM assets a
+         WHERE ${WARRANTY_ENABLED_EXPR}
+           AND a.status NOT IN ('pending', 'rejected')
+           AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+    )).c;
+
+    const recent_assets = await query(`
+        SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+        FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+        WHERE a.status NOT IN ('pending', 'rejected')
+        ORDER BY a.created_at DESC LIMIT 5
+    `);
+    const recent_requests = await query(`
+        SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+        FROM requests r JOIN employees e ON r.employee_id = e.id
+        WHERE r.status = 'pending'
+        ORDER BY r.requested_date DESC LIMIT 5
+    `);
+
+    const department_stats_raw = await query(`
+        SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+        FROM assets
+        WHERE status NOT IN ('pending', 'rejected')
+        GROUP BY name
+        ORDER BY value DESC
+        LIMIT 5
+    `);
+    let max_dept_value = 0;
+    for (let d of department_stats_raw) {
+        if (d.value > max_dept_value) max_dept_value = d.value;
     }
 
     // Admin Dashboard flow
@@ -1811,6 +1929,21 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
                 throw err;
             }
             if (requestRow.status !== 'pending') return;
+
+            if (requestRow.request_type !== 'Asset Request') {
+                // For non-asset requests (Service Request, Form Submission), just approve them directly
+                await tx.run(
+                    `UPDATE requests SET status='approved', decided_by=?, decision_date=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`,
+                    [req.user.id, req.params.id]
+                );
+                await tx.run(
+                    `UPDATE approvals
+                     SET status='approved', decided_by=?, decided_date=CURRENT_TIMESTAMP
+                     WHERE request_id = ?`,
+                    [req.user.id, req.params.id]
+                );
+                return;
+            }
 
             const emp = await tx.get(`SELECT department, location FROM employees WHERE id = ?`, [requestRow.employee_id]);
             if (!emp) {
