@@ -1666,62 +1666,106 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
             let assignedAssetId = null;
             const reqDetails = parseRequestJustification(requestRow.justification);
 
-            if (reqDetails.brand && reqDetails.model && reqDetails.serial) {
-                // Verify unique serial
-                const existingAsset = await tx.get(`SELECT id FROM assets WHERE serial_number = ?`, [reqDetails.serial]);
+            // 1. Try to match by Serial Number if provided
+            if (reqDetails.serial) {
+                const existingAsset = await tx.get(`SELECT id, asset_tag, brand, model, status FROM assets WHERE serial_number = ?`, [reqDetails.serial]);
                 if (existingAsset) {
-                    const err = new Error(`An asset with serial number "${reqDetails.serial}" already exists in the inventory.`);
-                    err.statusCode = 400;
-                    throw err;
+                    if (existingAsset.status === 'available') {
+                        assignedAssetId = existingAsset.id;
+                        await tx.run(
+                            `UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ?`,
+                            [requestRow.employee_id, assignedAssetId]
+                        );
+                    } else {
+                        const err = new Error(`The device "${existingAsset.brand} ${existingAsset.model}" with serial number "${reqDetails.serial}" is already registered in the system (Asset Tag: ${existingAsset.asset_tag}) and is currently "${existingAsset.status}".`);
+                        err.statusCode = 400;
+                        throw err;
+                    }
                 }
+            }
 
+            // 2. Try to match by Brand and Model if not yet assigned
+            if (!assignedAssetId && reqDetails.brand && reqDetails.model) {
+                const matchingAsset = await tx.get(
+                    `SELECT id FROM assets WHERE status = 'available' AND category = ? AND brand LIKE ? AND model LIKE ? LIMIT 1`,
+                    [requestRow.category, `%${reqDetails.brand}%`, `%${reqDetails.model}%`]
+                );
+                if (matchingAsset) {
+                    assignedAssetId = matchingAsset.id;
+                    await tx.run(
+                        `UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ?`,
+                        [requestRow.employee_id, assignedAssetId]
+                    );
+                }
+            }
+
+            // 3. Fallback to Category-Only Available Asset if not yet assigned
+            if (!assignedAssetId) {
+                const availableAsset = await tx.get(
+                    `SELECT id FROM assets WHERE status = 'available' AND category = ? LIMIT 1`,
+                    [requestRow.category]
+                );
+                if (availableAsset) {
+                    assignedAssetId = availableAsset.id;
+                    await tx.run(
+                        `UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ?`,
+                        [requestRow.employee_id, assignedAssetId]
+                    );
+                }
+            }
+
+            // 4. Create New Asset if no available matching asset exists
+            if (!assignedAssetId) {
                 assignedAssetId = uuidv4();
                 const last = await tx.get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
                 const num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
                 const new_asset_tag = `AST-${num + 1}`;
 
-                await tx.run(
-                    `INSERT INTO assets (
-                        id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id,
-                        asset_usage_status, in_warranty_status
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?)`,
-                    [
-                        assignedAssetId, 
-                        new_asset_tag, 
-                        reqDetails.brand, 
-                        reqDetails.model, 
-                        reqDetails.serial, 
-                        requestRow.category || 'Unknown', 
-                        reqDetails.department || emp.department, 
-                        reqDetails.location || emp.location, 
-                        requestRow.employee_id,
-                        reqDetails.usage || null,
-                        reqDetails.warranty || null
-                    ]
-                );
-            } else {
-                const availableAsset = await tx.get(
-                    `SELECT id, asset_tag FROM assets WHERE status = 'available' AND category = ? LIMIT 1`,
-                    [requestRow.category]
-                );
+                if (reqDetails.brand && reqDetails.model && reqDetails.serial) {
+                    // Double check serial number uniqueness
+                    const dupSerial = await tx.get(`SELECT id, asset_tag, brand, model, status FROM assets WHERE serial_number = ?`, [reqDetails.serial]);
+                    if (dupSerial) {
+                        const err = new Error(`The device "${dupSerial.brand} ${dupSerial.model}" with serial number "${reqDetails.serial}" is already registered in the system (Asset Tag: ${dupSerial.asset_tag}) and is currently "${dupSerial.status}".`);
+                        err.statusCode = 400;
+                        throw err;
+                    }
 
-                if (availableAsset) {
-                    assignedAssetId = availableAsset.id;
                     await tx.run(
-                        `UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ? AND status = 'available'`,
-                        [requestRow.employee_id, assignedAssetId]
+                        `INSERT INTO assets (
+                            id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id,
+                            asset_usage_status, in_warranty_status
+                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?)`,
+                        [
+                            assignedAssetId, 
+                            new_asset_tag, 
+                            reqDetails.brand, 
+                            reqDetails.model, 
+                            reqDetails.serial, 
+                            requestRow.category || 'Unknown', 
+                            reqDetails.department || emp.department, 
+                            reqDetails.location || emp.location, 
+                            requestRow.employee_id,
+                            reqDetails.usage || null,
+                            reqDetails.warranty || null
+                        ]
                     );
                 } else {
-                    assignedAssetId = uuidv4();
-                    const last = await tx.get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
-                    const num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
-                    const new_asset_tag = `AST-${num + 1}`;
                     const new_serial = `REQ-${assignedAssetId.substring(0,8).toUpperCase()}`;
-
                     await tx.run(
                         `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                        [assignedAssetId, new_asset_tag, 'Pending Procurement', requestRow.category || 'Unknown', new_serial, requestRow.category || 'Unknown', emp.department, emp.location, 'assigned', requestRow.employee_id]
+                        [
+                            assignedAssetId, 
+                            new_asset_tag, 
+                            reqDetails.brand || 'Pending Procurement', 
+                            reqDetails.model || requestRow.category || 'Unknown', 
+                            reqDetails.serial || new_serial, 
+                            requestRow.category || 'Unknown', 
+                            emp.department, 
+                            emp.location, 
+                            'assigned', 
+                            requestRow.employee_id
+                        ]
                     );
                 }
             }
