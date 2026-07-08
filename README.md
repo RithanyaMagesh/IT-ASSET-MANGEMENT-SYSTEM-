@@ -78,6 +78,10 @@ docker compose build
 - `src/seed.js` generates users, employees, assets, history, transfers, maintenance tickets, requests, and notifications.
 - `start-dev.js` performs local bootstrapping and starts the server.
 - `rebuild_templates.py` rebuilds app templates from the sibling UI design folder.
+- `clear_assets.js` cleans up all asset-related inventory data from the database.
+- `scripts/set_super_admin.js` elevates any user to the `super_admin` role.
+
+For a detailed walkthrough of the system architecture, database design, and Role-Based Access Control (RBAC), see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Health Check
 

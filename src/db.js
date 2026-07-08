@@ -1,26 +1,40 @@
+/**
+ * Database Module (db.js)
+ * 
+ * Handles SQLite connection setup, schema initialization, database migrations, 
+ * Server-Sent Events (SSE) change notifications, and async-wrapped query execution.
+ */
+
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
 const dbEvents = require('./events');
 
+// Resolve database path (defaults to database.sqlite in the project root)
 const dbPath = path.resolve(process.env.DB_PATH || path.join(__dirname, '../database.sqlite'));
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
+// Initialize SQLite Connection
 const db = new sqlite3.Database(dbPath, (err) => {
     if (err) {
         console.error("Error opening database " + err.message);
     }
 });
 
+/**
+ * Initializes the database schema.
+ * Defines tables, foreign keys, triggers, constraints, and handles on-the-fly migrations.
+ * @returns {Promise<void>} Resolves when initialization is complete.
+ */
 function initDB() {
     return new Promise((resolve, reject) => {
         db.serialize(() => {
-            // Enable foreign keys
+            // Enable foreign keys, WAL mode for high concurrency, and busy timeout
             db.run('PRAGMA foreign_keys = ON;');
             db.run('PRAGMA journal_mode = WAL;');
             db.run('PRAGMA busy_timeout = 5000;');
 
-            // Users Table
+            // 1. Users Table (Handles logins and authorization roles)
             db.run(`CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
                 username TEXT UNIQUE NOT NULL,
@@ -29,7 +43,7 @@ function initDB() {
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )`);
 
-            // Employees Table
+            // 2. Employees Table (Represents the organizational staff hierarchy)
             db.run(`CREATE TABLE IF NOT EXISTS employees (
                 id TEXT PRIMARY KEY,
                 user_id TEXT UNIQUE,
@@ -37,7 +51,10 @@ function initDB() {
                 email TEXT UNIQUE NOT NULL,
                 phone TEXT,
                 department TEXT NOT NULL,
-                location TEXT NOT NULL, designation TEXT, join_date TEXT, manager_id TEXT,
+                location TEXT NOT NULL, 
+                designation TEXT, 
+                join_date TEXT, 
+                manager_id TEXT,
                 emergency_contact TEXT,
                 address TEXT,
                 status TEXT NOT NULL DEFAULT 'active',
@@ -45,7 +62,7 @@ function initDB() {
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
             )`);
 
-            // Assets Table
+            // 3. Assets Table (Tracks physical and virtual IT assets)
             db.run(`CREATE TABLE IF NOT EXISTS assets (
                 id TEXT PRIMARY KEY,
                 asset_tag TEXT UNIQUE NOT NULL,
@@ -64,7 +81,7 @@ function initDB() {
                 FOREIGN KEY (current_owner_id) REFERENCES employees (id) ON DELETE SET NULL
             )`);
 
-            // Asset Archive Table (Soft Deletes)
+            // 4. Asset Archive Table (Used for soft-deleting and auditing decommissioned assets)
             db.run(`CREATE TABLE IF NOT EXISTS asset_archive (
                 id TEXT PRIMARY KEY,
                 original_asset_id TEXT NOT NULL,
@@ -85,7 +102,7 @@ function initDB() {
                 FOREIGN KEY (archived_by) REFERENCES users (id)
             )`);
 
-            // Asset History Table
+            // 5. Asset History Table (Audit logs of ownership, status, and config changes)
             db.run(`CREATE TABLE IF NOT EXISTS asset_history (
                 id TEXT PRIMARY KEY,
                 asset_id TEXT NOT NULL,
@@ -97,7 +114,7 @@ function initDB() {
                 FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
             )`);
 
-            // Transfers Table
+            // 6. Transfers Table (Custody handover logs for asset reassignment)
             db.run(`CREATE TABLE IF NOT EXISTS transfers (
                 id TEXT PRIMARY KEY,
                 asset_id TEXT NOT NULL,
@@ -117,7 +134,7 @@ function initDB() {
                 FOREIGN KEY (approved_by) REFERENCES users (id)
             )`);
 
-            // Maintenance Table
+            // 7. Maintenance Table (Records repair logs and issues)
             db.run(`CREATE TABLE IF NOT EXISTS maintenance (
                 id TEXT PRIMARY KEY,
                 asset_id TEXT NOT NULL,
@@ -131,7 +148,7 @@ function initDB() {
                 FOREIGN KEY (reported_by) REFERENCES users (id)
             )`);
 
-            // Requests Table
+            // 8. Requests Table (Self-service requests submitted by employees)
             db.run(`CREATE TABLE IF NOT EXISTS requests (
                 id TEXT PRIMARY KEY,
                 employee_id TEXT NOT NULL,
@@ -146,7 +163,7 @@ function initDB() {
                 FOREIGN KEY (decided_by) REFERENCES users (id)
             )`);
 
-            // Tasks Table
+            // 9. Tasks Table (Operational task assignments)
             db.run(`CREATE TABLE IF NOT EXISTS tasks (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -161,7 +178,7 @@ function initDB() {
                 FOREIGN KEY (assigned_by) REFERENCES users (id)
             )`);
 
-            // Approvals Table
+            // 10. Approvals Table (Authorization workflow registry)
             db.run(`CREATE TABLE IF NOT EXISTS approvals (
                 id TEXT PRIMARY KEY,
                 request_id TEXT NOT NULL,
@@ -173,7 +190,7 @@ function initDB() {
                 FOREIGN KEY (decided_by) REFERENCES users (id)
             )`);
 
-            // Notifications Table
+            // 11. Notifications Table (System notification logs for clients)
             db.run(`CREATE TABLE IF NOT EXISTS notifications (
                 id TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL,
@@ -186,6 +203,7 @@ function initDB() {
             )`, (err) => {
                 if (err) return reject(err);
                 
+                // Define dynamic/extended schema columns for asset custom attributes
                 const newColumns = [
                     'sl_no TEXT',
                     'monitor_make TEXT',
@@ -209,6 +227,7 @@ function initDB() {
                     'admin_privilege TEXT'
                 ];
 
+                // Auto-run schema migrations if additional columns are missing
                 db.all("PRAGMA table_info(assets)", (err, rows) => {
                     if (err) return reject(err);
                     const existingColumns = rows.map(r => r.name);
@@ -293,7 +312,10 @@ function initDB() {
     });
 }
 
-// Helper to trigger SSE events on mutations
+/**
+ * Triggers Server-Sent Events (SSE) to connected clients when mutating operations execute.
+ * @param {string} sql - The raw SQL statement executed.
+ */
 function notify(sql) {
     if (!sql) return;
     const uc = sql.trim().toUpperCase();
@@ -302,7 +324,12 @@ function notify(sql) {
     }
 }
 
-// Wrapper for async queries
+/**
+ * Asynchronously returns all matching database rows.
+ * @param {string} sql - SQL query template.
+ * @param {Array} params - Query arguments.
+ * @returns {Promise<Array>} List of row results.
+ */
 const query = (sql, params = []) => {
     return new Promise((resolve, reject) => {
         db.all(sql, params, (err, rows) => {
@@ -312,6 +339,12 @@ const query = (sql, params = []) => {
     });
 };
 
+/**
+ * Asynchronously executes a SQL statement (INSERT, UPDATE, DELETE).
+ * @param {string} sql - SQL statement.
+ * @param {Array} params - Statement arguments.
+ * @returns {Promise<Object>} Execution metadata (e.g. this.changes, this.lastID).
+ */
 const run = (sql, params = []) => {
     return new Promise((resolve, reject) => {
         db.run(sql, params, function(err) {
@@ -324,6 +357,12 @@ const run = (sql, params = []) => {
     });
 };
 
+/**
+ * Asynchronously queries a single row.
+ * @param {string} sql - SQL query template.
+ * @param {Array} params - Query arguments.
+ * @returns {Promise<Object|undefined>} Row object or undefined.
+ */
 const get = (sql, params = []) => {
     return new Promise((resolve, reject) => {
         db.get(sql, params, (err, row) => {
@@ -333,6 +372,12 @@ const get = (sql, params = []) => {
     });
 };
 
+/**
+ * Asynchronously runs a set of operations wrapped inside a safe SQLite Transaction.
+ * Automatically handles BEGIN, COMMIT, and ROLLBACK.
+ * @param {function} work - Callback accepting db query functions.
+ * @returns {Promise<any>} Result of the work callback.
+ */
 function transaction(work) {
     return new Promise((resolve, reject) => {
         const txRun = (sql, params = []) => new Promise((res, rej) => {

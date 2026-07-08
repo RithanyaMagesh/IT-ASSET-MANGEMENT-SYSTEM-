@@ -1,5 +1,6 @@
 require('dotenv').config();
 
+// Ensure a default Node environment if not set
 if (!process.env.NODE_ENV) {
     process.env.NODE_ENV = 'development';
 }
@@ -15,15 +16,18 @@ const { db, initDB, query, get, run, transaction } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
 const xlsx = require('xlsx');
-const rateLimit = require('express-rate-limit'); // Add import
+const rateLimit = require('express-rate-limit');
+
+// File upload configuration using Multer in memory
 const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 5 * 1024 * 1024, files: 1 }
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 } // 5MB limit
 });
 const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const COOKIE_SECURE = process.env.COOKIE_SECURE === '1';
 
+// Setup JWT secret
 let JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
     if (process.env.NODE_ENV === 'test') {
@@ -39,10 +43,11 @@ if (!JWT_SECRET || (process.env.NODE_ENV === 'production' && JWT_SECRET.length <
 }
 
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
-app.disable('x-powered-by');
+app.disable('x-powered-by'); // Security hardening: disable Express banner header
 
+// Rate limiter specifically for authentication endpoints to prevent brute-force attacks
 const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
+    windowMs: 15 * 60 * 1000, // 15 minutes window
     max: 15,
     standardHeaders: true,
     legacyHeaders: false,
@@ -50,11 +55,13 @@ const loginLimiter = rateLimit({
     skipSuccessfulRequests: true
 });
 
+// Load standard global Express middlewares
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use('/static', express.static(path.join(__dirname, '../static')));
 
+// Set standard HTTP security headers (CSP, Frame Options, nosniff, HSTS)
 app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -66,7 +73,7 @@ app.use((req, res, next) => {
     next();
 });
 
-// SameSite cookies block most CSRF; this additionally rejects cross-origin browser posts.
+// Basic CSRF mitigation by verifying request origins on state-modifying requests
 app.use((req, res, next) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
     const origin = req.get('origin');
@@ -79,7 +86,7 @@ app.use((req, res, next) => {
     next();
 });
 
-// Configure Nunjucks
+// Configure Nunjucks Server-Side HTML Templating
 app.set('views', path.join(__dirname, '../templates'));
 const njEnv = nunjucks.configure(path.join(__dirname, '../templates'), {
     autoescape: true,
@@ -88,6 +95,13 @@ const njEnv = nunjucks.configure(path.join(__dirname, '../templates'), {
     noCache: true
 });
 
+/**
+ * Standard utility to render error pages with customized HTTP status code.
+ * @param {Response} res - Express Response object.
+ * @param {number} statusCode - HTTP status code.
+ * @param {string} title - Error title.
+ * @param {string} message - Specific error description.
+ */
 const renderError = (res, statusCode, title, message) => {
     res.status(statusCode).render('error.html', {
         statusCode,
@@ -96,11 +110,13 @@ const renderError = (res, statusCode, title, message) => {
     });
 };
 
-// Custom Nunjucks filters
+// Custom Nunjucks filter: formats Date strings to standard YYYY-MM-DD
 njEnv.addFilter('datestr', (val) => {
     if (!val) return '—';
     return String(val).substring(0, 10);
 });
+
+// Custom Nunjucks filter: formats Datetime strings to a readable format
 njEnv.addFilter('datetimefmt', (val) => {
     if (!val) return '—';
     if (val instanceof Date) {
@@ -111,14 +127,21 @@ njEnv.addFilter('datetimefmt', (val) => {
     if (isNaN(d.getTime())) return s.substring(0, 10);
     return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 });
+
+// Custom Nunjucks filter: shortens full UUIDs to an 8-character uppercase string
 njEnv.addFilter('shortid', (val) => {
     if (!val) return '—';
     return String(val).replace(/-/g, '').substring(0, 8).toUpperCase();
 });
 
+// Standard SQL expressions and helpers for calculating and verifying asset warranties
 const WARRANTY_DATE_EXPR = `COALESCE(a.warrantyExpiryDate, a.warranty_date)`;
 const WARRANTY_ENABLED_EXPR = `(COALESCE(a.hasWarranty, 0) = 1 OR (LOWER(COALESCE(a.in_warranty_status, '')) = 'yes' AND ${WARRANTY_DATE_EXPR} IS NOT NULL))`;
 
+/**
+ * Normalizes user input values for warranty flags and dates.
+ * @returns {Object} Object containing numerical flag hasWarrantyValue and Date string/null.
+ */
 function normalizeWarrantyFields({ hasWarranty, warrantyExpiryDate, warranty_date, in_warranty_status }) {
     const normalizedFlag = hasWarranty === '1'
         || hasWarranty === 1
@@ -131,6 +154,7 @@ function normalizeWarrantyFields({ hasWarranty, warrantyExpiryDate, warranty_dat
     };
 }
 
+// SQL insert query template for saving soft-deleted assets into the archive
 const ASSET_ARCHIVE_INSERT_SQL = `
     INSERT INTO asset_archive (id, original_asset_id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status, archived_by, reason,
     sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
@@ -139,6 +163,9 @@ const ASSET_ARCHIVE_INSERT_SQL = `
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?)
 `;
 
+/**
+ * Generates an structured array of asset data parameters for insertion into asset_archive table.
+ */
 function buildAssetArchiveValues(asset, archivedBy, reason, archivedStatus = 'rejected') {
     return [
         uuidv4(), asset.id, asset.asset_tag, asset.brand, asset.model, asset.serial_number,
@@ -151,6 +178,9 @@ function buildAssetArchiveValues(asset, archivedBy, reason, archivedStatus = 're
     ];
 }
 
+/**
+ * Parses pipe-delimited request justifications into structured details object.
+ */
 function parseRequestJustification(justification) {
     const details = {};
     if (!justification) return details;
@@ -166,6 +196,11 @@ function parseRequestJustification(justification) {
     return details;
 }
 
+/**
+ * Retrieves all assets assigned to a specific employee.
+ * @param {string} employeeId - UUID of the employee.
+ * @returns {Promise<Array>} List of assets with computed name string.
+ */
 async function getEmployeeAssets(employeeId) {
     const assets = await query(`
         SELECT a.id, a.asset_tag, a.brand, a.model, a.status, a.created_at as assigned_date,
@@ -183,6 +218,10 @@ async function getEmployeeAssets(employeeId) {
     }));
 }
 
+/**
+ * Calculates current navigation bar statistics (asset counts, pending tasks/requests, expiring warranties).
+ * Adjusts count scopes depending on whether the user is an employee or an administrator.
+ */
 async function getNavStats(user, employee) {
     if (user.role === 'employee') {
         const employeeId = employee && employee.id ? employee.id : 'none';
@@ -221,8 +260,13 @@ async function getNavStats(user, employee) {
 }
 
 // ============================================================
-// Auth Middleware
+// Auth Middlewares
 // ============================================================
+
+/**
+ * Authentication Middleware.
+ * Decodes client-provided JWT cookies and maps the user/employee details to request context.
+ */
 const requireAuth = async (req, res, next) => {
     const token = req.cookies.token;
     if (!token) return res.redirect('/login');
@@ -251,6 +295,10 @@ const requireAuth = async (req, res, next) => {
     }
 };
 
+/**
+ * Admin authorization filter.
+ * Blocks non-admin requests from reaching administrative endpoints.
+ */
 const requireAdmin = (req, res, next) => {
     if (req.user && (req.user.role === 'admin' || req.user.role === 'super_admin')) {
         next();
@@ -259,6 +307,10 @@ const requireAdmin = (req, res, next) => {
     }
 };
 
+/**
+ * Super Admin authorization filter.
+ * RESTRICTS critical system capabilities (e.g. database tools, user promotions) to Super Admins.
+ */
 const requireSuperAdmin = (req, res, next) => {
     if (req.user && req.user.role === 'super_admin') {
         next();
@@ -267,6 +319,10 @@ const requireSuperAdmin = (req, res, next) => {
     }
 };
 
+/**
+ * Flexible role-based routing guard middleware.
+ * @param {Array<string>} roles - List of allowed roles.
+ */
 const requireRole = (roles) => {
     return (req, res, next) => {
         if (req.user && roles.includes(req.user.role)) {
@@ -280,17 +336,33 @@ const requireRole = (roles) => {
 // ============================================================
 // Auth Routes
 // ============================================================
+
+/**
+ * GET /
+ * Root route redirects to the home dashboard page.
+ */
 app.get('/', (req, res) => res.redirect('/dashboard'));
 
+/**
+ * GET /login
+ * Renders the login page (index.html), passing any optional query error messages.
+ */
 app.get('/login', (req, res) => {
     res.render('index.html', { error: req.query.error });
 });
 
+/**
+ * POST /login
+ * Authenticates user, signs JWT cookie, and upgrades legacy passwords to hashed values.
+ * Rate-limited by loginLimiter to protect against brute-force attacks.
+ */
 app.post('/login', loginLimiter, async (req, res) => {
     const username = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
     try {
         const user = await get(`SELECT * FROM users WHERE username = ?`, [username]);
+        
+        // Supports legacy plain-text passwords and secure bcrypt hashes
         const passwordMatches = user && (
             String(user.password || '').startsWith('$2')
                 ? await bcrypt.compare(password, user.password)
@@ -298,10 +370,12 @@ app.post('/login', loginLimiter, async (req, res) => {
         );
         if (!passwordMatches) return res.status(401).render('index.html', { error: 'Invalid username or password' });
 
-        // Upgrade legacy plaintext passwords created by older versions.
+        // Auto-upgrade legacy plaintext passwords to secure bcrypt hashes
         if (!String(user.password || '').startsWith('$2')) {
             await run(`UPDATE users SET password = ? WHERE id = ?`, [await bcrypt.hash(password, 12), user.id]);
         }
+        
+        // Generate a JWT signed cookie with a 24-hour expiration window
         const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
         res.cookie('token', token, {
             httpOnly: true,
@@ -315,34 +389,47 @@ app.post('/login', loginLimiter, async (req, res) => {
     }
 });
 
+/**
+ * GET /logout
+ * Clears the auth token cookie and redirects user back to the login screen.
+ */
 app.get('/logout', (req, res) => {
     res.clearCookie('token');
     res.redirect('/login');
 });
 
 // ============================================================
-// Health Check
-// ============================================================
-// ============================================================
 // Server-Sent Events (SSE)
 // ============================================================
+
+/**
+ * GET /api/events
+ * Establishes a persistent SSE connection to stream real-time database modifications to clients.
+ */
 app.get('/api/events', requireAuth, (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
+    // Callback event listener emitted on DB operations
     const sendEvent = () => res.write(`data: {"type": "db_changed"}\n\n`);
     dbEvents.on('db_changed', sendEvent);
 
+    // Keep connection alive with 30s heartbeats
     const heartbeat = setInterval(() => res.write(`:\n\n`), 30000);
 
+    // Clean up listeners on connection close
     req.on('close', () => {
         dbEvents.off('db_changed', sendEvent);
         clearInterval(heartbeat);
     });
 });
 
+/**
+ * GET /api/nav-stats
+ * Returns live statistics for navigation badges (total count, maintenance count, etc.) in JSON format.
+ */
 app.get('/api/nav-stats', requireAuth, async (req, res) => {
     try {
         const stats = await getNavStats(req.user, req.employee);
@@ -352,6 +439,10 @@ app.get('/api/nav-stats', requireAuth, async (req, res) => {
     }
 });
 
+/**
+ * GET /api/health
+ * Simple diagnostic health-check endpoint detailing counts of assets, employees, and process uptime.
+ */
 app.get('/api/health', async (req, res) => {
     try {
         const { count: assets } = await get(`SELECT count(*) as count FROM assets`);
@@ -365,12 +456,20 @@ app.get('/api/health', async (req, res) => {
 // ============================================================
 // Dashboard
 // ============================================================
+
+/**
+ * GET /dashboard
+ * Directs user to employee-dashboard.html or dashboard.html (admin dashboard) based on their role.
+ * Calculates summary metrics, departments, and category percentages for charts.
+ */
 app.get('/dashboard', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') {
         const emp_id = req.employee.id || 'none';
         
+        // Retrieve assets owned by this specific employee
         const my_assets = await getEmployeeAssets(emp_id);
         
+        // Fetch request count statistics (aggregating normal requests and pending Excel imports)
         const assetRequestRows = await query(
             `SELECT status, count(*) as count
              FROM (
@@ -397,6 +496,7 @@ app.get('/dashboard', requireAuth, async (req, res) => {
             if (row.status in asset_request_counts) asset_request_counts[row.status] = row.count;
         });
 
+        // Fetch transfer count statistics
         const transferRequestRows = await query(
             `SELECT status, count(*) as count
              FROM transfers
@@ -415,6 +515,7 @@ app.get('/dashboard', requireAuth, async (req, res) => {
 
         const pending_requests = asset_request_counts.pending;
         
+        // Get recent requests and maintenance reports raised by the employee
         const my_requests = await query(`
             SELECT * FROM requests WHERE employee_id = ? ORDER BY requested_date DESC LIMIT 5
         `, [emp_id]);
@@ -437,6 +538,8 @@ app.get('/dashboard', requireAuth, async (req, res) => {
             transfer_request_counts
         });
     }
+
+    // Admin Dashboard flow
     const stats = {};
     stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
     stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
@@ -464,6 +567,7 @@ app.get('/dashboard', requireAuth, async (req, res) => {
         ORDER BY r.requested_date DESC LIMIT 5
     `);
 
+    // Fetch department representation stats for visualization
     const department_stats_raw = await query(`
         SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
         FROM assets
@@ -481,6 +585,7 @@ app.get('/dashboard', requireAuth, async (req, res) => {
         percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
     }));
 
+    // Fetch category counts and assign chart-color styling percentages
     const category_stats_raw = await query(`
         SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
         FROM assets
@@ -511,6 +616,10 @@ app.get('/dashboard', requireAuth, async (req, res) => {
 // Inventory & Asset CRUD
 // ============================================================
 
+/**
+ * GET /warranty-lists
+ * Renders list of active assets that have defined, active, or expiring warranties.
+ */
 app.get('/warranty-lists', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
     try {
         const user = req.user || res.locals.user;
@@ -544,7 +653,7 @@ app.get('/warranty-lists', requireAuth, requireRole(['admin', 'super_admin']), a
 
         const assets = await query(sql, params);
 
-        // Calculate statuses
+        // Group assets by warranty timing ranges
         assets.forEach(a => {
             if (a.days_remaining < 0) {
                 a.warranty_status = 'expired';
@@ -571,6 +680,10 @@ app.get('/warranty-lists', requireAuth, requireRole(['admin', 'super_admin']), a
     }
 });
 
+/**
+ * GET /api/warranty-status
+ * API endpoint to fetch active warranties, filtered by search query and department.
+ */
 app.get('/api/warranty-status', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
     try {
         const q = req.query.q || '';
@@ -626,6 +739,10 @@ app.get('/api/warranty-status', requireAuth, requireRole(['admin', 'super_admin'
     }
 });
 
+/**
+ * GET /api/dashboard-stats
+ * API endpoint to retrieve all dashboard statistics in JSON format.
+ */
 app.get('/api/dashboard-stats', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
     try {
         const stats = {};
@@ -648,7 +765,11 @@ app.get('/api/dashboard-stats', requireAuth, requireRole(['admin', 'super_admin'
     }
 });
 
-
+/**
+ * GET /inventory
+ * Renders the general IT inventory list. Supports search, category, status, department, and location filtering.
+ * Implements pagination with pageSize = 25. Employees are restricted to viewing only their assigned assets.
+ */
 app.get('/inventory', requireAuth, async (req, res) => {
     const { search, category, status, department, location } = req.query;
     const requestedPage = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
@@ -661,6 +782,7 @@ app.get('/inventory', requireAuth, async (req, res) => {
     `;
     const params = [];
     
+    // Authorization filter: limit results for employee users
     if (req.user.role === 'employee') {
         sql += ` AND a.current_owner_id = ?`;
         params.push(req.employee.id);
@@ -673,6 +795,8 @@ app.get('/inventory', requireAuth, async (req, res) => {
     if (status)     { sql += ` AND a.status = ?`;     params.push(status); }
     if (department) { sql += ` AND a.department = ?`; params.push(department); }
     if (location)   { sql += ` AND a.location = ?`;   params.push(location); }
+    
+    // Pagination calculation
     const { count: total } = await get(`SELECT COUNT(*) as count FROM (${sql}) filtered_assets`, params);
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(requestedPage, totalPages);
@@ -692,9 +816,11 @@ app.get('/inventory', requireAuth, async (req, res) => {
         assigned_employee: a.assigned_to_name ? { name: a.assigned_to_name } : null
     }));
 
+    // Fetch filters for sidebar selection dropdowns
     const categories  = await query(`SELECT DISTINCT category  FROM assets ORDER BY category`);
     const departments = await query(`SELECT DISTINCT department FROM assets ORDER BY department`);
     const locations   = await query(`SELECT DISTINCT location   FROM assets ORDER BY location`);
+    
     const inventoryQuery = new URLSearchParams();
     for (const [key, value] of Object.entries({ search, category, status, department, location })) {
         if (value) inventoryQuery.set(key, value);
@@ -721,6 +847,10 @@ app.get('/inventory', requireAuth, async (req, res) => {
     });
 });
 
+/**
+ * GET /inventory/export
+ * Exports inventory records to Excel workbook and triggers direct browser download.
+ */
 app.get('/inventory/export', requireAuth, async (req, res) => {
     try {
         let exportSql = `
@@ -775,7 +905,10 @@ app.get('/inventory/export', requireAuth, async (req, res) => {
 
 
 // ============================================================
-// Bulk Import Template
+/**
+ * GET /assets/import-template
+ * Generates and downloads a standardized blank Excel template for bulk asset importing.
+ */
 app.get('/assets/import-template', requireAuth, (req, res) => {
     const ws_data = [
         ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'system_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
@@ -789,7 +922,11 @@ app.get('/assets/import-template', requireAuth, (req, res) => {
     res.send(buf);
 });
 
-// Bulk Import Submission
+/**
+ * POST /assets/import
+ * Processes uploaded Excel worksheets. Performs data validation on tags/serial numbers, 
+ * maps owners via emails, and stages records into a 'pending' state inside a transaction block.
+ */
 app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req, res) => {
     if (!req.file || path.extname(req.file.originalname).toLowerCase() !== '.xlsx') {
         return res.render('assets-new.html', { error: 'Please upload a valid Excel (.xlsx) file.', values: {}, req, importSummary: null });
@@ -827,6 +964,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                 asset_tag = asset_tag ? String(asset_tag).trim() : '';
                 serial_number = serial_number ? String(serial_number).trim() : '';
 
+                // Enforce mandatory identifiers
                 if (!asset_tag) {
                     skippedCount++;
                     skippedReasons.push(`Row ${rowNum}: Missing asset_tag`);
@@ -839,6 +977,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                     continue;
                 }
 
+                // Check for duplicate asset tags or serial numbers
                 const existingTag = await tx.get(`SELECT id FROM assets WHERE asset_tag = ?`, [asset_tag]);
                 if (existingTag) {
                     skippedCount++;
@@ -853,6 +992,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                     continue;
                 }
 
+                // Resolve owner relation via email
                 let current_owner_id = null;
                 if (owner_email) {
                     const ownerStr = String(owner_email).trim();
@@ -872,6 +1012,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                     in_warranty_status: in_warranty_status || ''
                 });
 
+                // Insert into assets staged with 'pending' status
                 await tx.run(
                     `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
                     sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
@@ -905,7 +1046,10 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
     });
 });
 
-// Pending Imports routes
+/**
+ * GET /pending-imports
+ * Renders the dashboard page containing staged bulk asset imports awaiting approval.
+ */
 app.get('/pending-imports', requireAuth, requireAdmin, async (req, res) => {
     try {
         const assets = await query(`SELECT * FROM assets WHERE status = 'pending' ORDER BY purchase_date DESC`);
@@ -916,6 +1060,10 @@ app.get('/pending-imports', requireAuth, requireAdmin, async (req, res) => {
     }
 });
 
+/**
+ * POST /pending-imports/:id/approve
+ * Approves a single staged asset import. Transitions status to 'assigned' or 'available' and writes to audit log.
+ */
 app.post('/pending-imports/:id/approve', requireAuth, requireAdmin, async (req, res) => {
     try {
         await transaction(async (tx) => {
@@ -938,6 +1086,10 @@ app.post('/pending-imports/:id/approve', requireAuth, requireAdmin, async (req, 
     }
 });
 
+/**
+ * POST /pending-imports/:id/reject
+ * Rejects a single staged asset import. Deletes records from assets & history and archives details.
+ */
 app.post('/pending-imports/:id/reject', requireAuth, requireAdmin, async (req, res) => {
     try {
         await transaction(async (tx) => {
@@ -957,6 +1109,10 @@ app.post('/pending-imports/:id/reject', requireAuth, requireAdmin, async (req, r
     }
 });
 
+/**
+ * POST /pending-imports/approve-all
+ * Bulk approves all staged pending imports currently in the system.
+ */
 app.post('/pending-imports/approve-all', requireAuth, requireAdmin, async (req, res) => {
     try {
         await transaction(async (tx) => {
