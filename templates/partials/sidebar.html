@@ -13,7 +13,15 @@
     </div>
 
     <nav class="sidebar-nav">
-      <a href="/dashboard" class="nav-item">
+      {% if user.role == 'employee' %}
+        <a href="/employee/assets" class="nav-item">
+      {% elif user.role == 'admin' %}
+        <a href="/admin/assets" class="nav-item">
+      {% elif user.role == 'super_admin' %}
+        <a href="/superadmin/assets" class="nav-item">
+      {% else %}
+        <a href="/portal" class="nav-item">
+      {% endif %}
         <i data-lucide="layout-dashboard"></i>
         <span>Dashboard</span>
       </a>
