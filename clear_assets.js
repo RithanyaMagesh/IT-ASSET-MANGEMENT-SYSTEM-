@@ -1,7 +1,16 @@
+/**
+ * clear_assets.js
+ * 
+ * Node script to clear all asset-related inventory data from the database.
+ * Deletes records from assets, transfers, maintenance, tasks, approvals, and history,
+ * while intentionally leaving all employee and user accounts intact.
+ */
+
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
-const dbPath = path.join('c:', 'Users', 'dhruv', 'PycharmProjects', 'Cognix', 'database.sqlite');
+// Connect to the SQLite database
+const dbPath = path.join(__dirname, 'database.sqlite');
 const db = new sqlite3.Database(dbPath, (err) => {
     if (err) {
         console.error('Error opening database', err);
@@ -9,6 +18,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
     }
 });
 
+// List of asset-specific tables to be cleared
 const tablesToClear = [
     'asset_history',
     'asset_archive',
@@ -21,6 +31,7 @@ const tablesToClear = [
     'assets'
 ];
 
+// Perform cleanup inside a safe database transaction block
 db.serialize(() => {
     db.run('BEGIN TRANSACTION');
     tablesToClear.forEach(table => {
