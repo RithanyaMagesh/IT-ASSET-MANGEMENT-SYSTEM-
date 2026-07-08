@@ -47,6 +47,32 @@ async function main() {
     console.log("[4] Starting Express server...");
     const serverProcess = spawn(process.execPath, [serverScript], { stdio: 'inherit' });
 
+    // Ensure the Express server process is killed when start-dev exits
+    const cleanup = () => {
+        if (serverProcess && !serverProcess.killed) {
+            try {
+                serverProcess.kill('SIGTERM');
+            } catch (err) {
+                // Ignore kill errors
+            }
+        }
+    };
+
+    process.on('exit', cleanup);
+    process.on('SIGINT', () => {
+        cleanup();
+        process.exit(0);
+    });
+    process.on('SIGTERM', () => {
+        cleanup();
+        process.exit(0);
+    });
+    process.on('uncaughtException', (err) => {
+        console.error("Uncaught exception in dev runner:", err);
+        cleanup();
+        process.exit(1);
+    });
+
     // 4. Open Browser
     setTimeout(async () => {
         console.log("[5] Opening browser to http://localhost:3000");
@@ -60,6 +86,7 @@ async function main() {
 
     serverProcess.on('close', (code) => {
         console.log(`Server process exited with code ${code}`);
+        process.exit(code || 0);
     });
 }
 

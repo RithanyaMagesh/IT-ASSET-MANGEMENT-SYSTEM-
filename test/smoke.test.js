@@ -363,3 +363,128 @@ test('admin approving employee request creates specific asset with requested bra
     assert.equal(asset.category, 'Laptop');
     assert.equal(asset.status, 'assigned');
 });
+
+test('request approval smart matching and duplicate serial error handling', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-matching-test-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 5400 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+    
+    // Seed employees, available assets, and assigned assets
+    const bcrypt = require('bcrypt');
+    const empUserId = 'emp-user-1';
+    const empEmployeeId = 'emp-employee-1';
+    const otherEmployeeId = 'emp-employee-2';
+    const otherUserId = 'emp-user-2';
+    
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'employee1', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Employee One', 'emp1@example.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [otherUserId, 'employee2', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [otherEmployeeId, otherUserId, 'Employee Two', 'emp2@example.com']);
+
+    // Seed:
+    // 1. A laptop that is available: "Apple MacBook Pro M3", serial "SN-MAC-1049", asset_tag "AST-1049"
+    // 2. A laptop that is already assigned to employee 2: "Dell Latitude", serial "SN-DELL-BUSY", asset_tag "AST-1002"
+    // 3. A laptop that is available: "Dell Precision 5570", serial "SN-DELL-PRECISION", asset_tag "AST-1003"
+    await dbRun(dbPath, `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, status) VALUES (?, ?, ?, ?, ?, 'Laptop', 'available')`, ['macbook-id', 'AST-1049', 'Apple', 'MacBook Pro M3', 'SN-MAC-1049']);
+    await dbRun(dbPath, `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, status, current_owner_id) VALUES (?, ?, ?, ?, ?, 'Laptop', 'assigned', ?)`, ['busy-dell-id', 'AST-1002', 'Dell', 'Latitude', 'SN-DELL-BUSY', otherEmployeeId]);
+    await dbRun(dbPath, `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, status) VALUES (?, ?, ?, ?, ?, 'Laptop', 'available')`, ['precision-id', 'AST-1003', 'Dell', 'Precision 5570', 'SN-DELL-PRECISION']);
+
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+    // Test Case 1: Request has brand='Apple', model='MacBook Pro M3', and serial='SN-MAC-1049'.
+    // Since it matches the available MacBook Pro, approving the request should assign THAT MacBook Pro to Employee 1.
+    const req1Id = 'req-1-uuid';
+    const requestDetails1 = [
+        'Brand: Apple',
+        'Model: MacBook Pro M3',
+        'Serial: SN-MAC-1049',
+        'Department: Engineering',
+        'Location: Bengaluru'
+    ].join(' | ');
+    await dbRun(dbPath, `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, 'Asset Request', 'Laptop', ?, 'pending')`, [req1Id, empEmployeeId, requestDetails1]);
+    await dbRun(dbPath, `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, 'Asset Request', 'pending')`, ['app-1-uuid', req1Id]);
+
+    let resApprove1 = await fetch(`${baseUrl}/requests/${req1Id}/approve`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        redirect: 'manual'
+    });
+    assert.equal(resApprove1.status, 302, stderr);
+    
+    // Verify MacBook Pro is assigned to Employee 1
+    const asset1 = await dbGet(dbPath, `SELECT * FROM assets WHERE id = ?`, ['macbook-id']);
+    assert.equal(asset1.current_owner_id, empEmployeeId);
+    assert.equal(asset1.status, 'assigned');
+
+    // Test Case 2: Request has serial='SN-DELL-BUSY' (which is already assigned to Employee 2).
+    // Approving this request should fail and return a descriptive user-friendly error.
+    const req2Id = 'req-2-uuid';
+    const requestDetails2 = [
+        'Brand: Dell',
+        'Model: Latitude',
+        'Serial: SN-DELL-BUSY',
+        'Department: Engineering',
+        'Location: Bengaluru'
+    ].join(' | ');
+    await dbRun(dbPath, `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, 'Asset Request', 'Laptop', ?, 'pending')`, [req2Id, empEmployeeId, requestDetails2]);
+    await dbRun(dbPath, `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, 'Asset Request', 'pending')`, ['app-2-uuid', req2Id]);
+
+    let resApprove2 = await fetch(`${baseUrl}/requests/${req2Id}/approve`, {
+        method: 'POST',
+        headers: { cookie: adminCookie }
+    });
+    assert.equal(resApprove2.status, 400, stderr);
+    const body2 = await resApprove2.text();
+    assert.match(body2, /The device "Dell Latitude" with serial number "SN-DELL-BUSY" is already registered/i);
+
+    // Test Case 3: Request is a generic request (Model and Serial are N/A), but category is 'Laptop'.
+    // Approving this request should find and assign the available "Dell Precision 5570" (the remaining available Laptop).
+    const req3Id = 'req-3-uuid';
+    const requestDetails3 = [
+        'Brand: N/A',
+        'Model: N/A',
+        'Serial: N/A',
+        'Department: Engineering',
+        'Location: Bengaluru'
+    ].join(' | ');
+    await dbRun(dbPath, `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, 'Asset Request', 'Laptop', ?, 'pending')`, [req3Id, empEmployeeId, requestDetails3]);
+    await dbRun(dbPath, `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, 'Asset Request', 'pending')`, ['app-3-uuid', req3Id]);
+
+    let resApprove3 = await fetch(`${baseUrl}/requests/${req3Id}/approve`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        redirect: 'manual'
+    });
+    assert.equal(resApprove3.status, 302, stderr);
+
+    // Verify Dell Precision is now assigned to Employee 1
+    const asset3 = await dbGet(dbPath, `SELECT * FROM assets WHERE id = ?`, ['precision-id']);
+    assert.equal(asset3.current_owner_id, empEmployeeId);
+    assert.equal(asset3.status, 'assigned');
+});
