@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>D-Sampada Employee Portal</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+  <style>
+    :root {
+      --bg-void: #060a14;
+      --bg-surface: #0a1120;
+      --accent-amber: #e8a838;
+      --text-primary: #f0f2f5;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --border: rgba(148, 163, 184, 0.1);
+      --status-active: #10b981;
+    }
+    body {
+      font-family: 'Hanken Grotesk', sans-serif;
+      background-color: var(--bg-void);
+      color: var(--text-primary);
+    }
+    .glass-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+    }
+    .orange-accent {
+      color: var(--accent-amber);
+    }
+    .bg-orange-accent {
+      background-color: var(--accent-amber);
+    }
+    .border-orange-accent {
+      border-color: var(--accent-amber);
+    }
+    /* Modals */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(6, 10, 20, 0.8);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    .modal-overlay.active {
+      display: flex;
+      opacity: 1;
+    }
+    .modal-content {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px;
+      width: 100%;
+      max-width: 500px;
+      transform: translateY(20px);
+      transition: transform 0.3s ease;
+      position: relative;
+    }
+    .modal-overlay.active .modal-content {
+      transform: translateY(0);
+    }
+    .modal-close {
+      position: absolute;
+      top: 20px; right: 24px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 24px;
+    }
+    .modal-title {
+      font-size: 24px;
+      color: var(--text-primary);
+      margin-bottom: 24px;
+      font-weight: 600;
+    }
+    .form-group {
+      margin-bottom: 20px;
+    }
+    .form-group label {
+      display: block;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+    .form-group select, .form-group input, .form-group textarea {
+      width: 100%;
+      background: var(--bg-void);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+    .form-group select:focus, .form-group input:focus, .form-group textarea:focus {
+      outline: none;
+      border-color: var(--accent-amber);
+    }
+    .btn-submit {
+      width: 100%;
+      background: var(--accent-amber);
+      color: var(--bg-void);
+      border: none;
+      padding: 14px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 10px;
+      transition: background 0.2s;
+    }
+    .btn-submit:hover {
+      opacity: 0.9;
+    }
+
+    /* Toast */
+    .toast-notification {
+      position: fixed;
+      bottom: -100px;
+      right: 40px;
+      background: var(--status-active);
+      color: white;
+      padding: 16px 24px;
+      border-radius: 8px;
+      font-weight: 500;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      transition: bottom 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      z-index: 2000;
+    }
+    .toast-notification.show {
+      bottom: 40px;
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+  <!-- Top Navigation -->
+  <header class="border-b border-white/10 px-8 py-4 flex justify-between items-center sticky top-0 bg-[#060a14]/80 backdrop-blur-md z-50">
+    <div class="flex items-center gap-4">
+      <img src="/static/img/logo.png" alt="D-Sampada Logo" class="h-36 w-36 rounded-full border border-white/20">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">D-Sampada</h1>
+        <p class="text-[10px] uppercase tracking-[0.2em] text-gray-400 font-semibold" style="margin-top: -2px;">IT Infrastructure</p>
+      </div>
+    </div>
+    
+    
+    <div class="flex items-center gap-6">
+            {% if user.role == 'employee' %}
+        <a href="/employee/assets" class="text-sm font-medium orange-accent border-b-2 border-orange-accent pb-1">My Assets</a>
+      {% elif user.role == 'admin' %}
+        <a href="/admin/assets" class="text-sm font-medium orange-accent border-b-2 border-orange-accent pb-1">Admin Assets</a>
+      {% elif user.role == 'super_admin' %}
+        <a href="/superadmin/assets" class="text-sm font-medium orange-accent border-b-2 border-orange-accent pb-1">All Assets</a>
+      {% endif %}
+      <a href="/logout" class="text-sm font-medium text-gray-400 hover:text-white transition-colors">Logout</a>
+      <button class="text-gray-400 hover:text-white transition-colors">
+        <span class="material-symbols-outlined">notifications</span>
+      </button>
+      <div class="h-10 w-10 rounded-full overflow-hidden border border-white/20 bg-gray-800 flex justify-center items-center">
+        <span class="material-symbols-outlined text-white">person</span>
+      </div>
+    </div>
+
+    
+  </header>
+
+  
+  <div class="max-w-[1400px] mx-auto px-8 pt-8 flex justify-between items-center">
+    <div>
+      <h2 class="text-3xl font-bold mb-1">Welcome, {{ employee.first_name if employee else user.username }}</h2>
+      <p class="text-gray-400">Your IT Infrastructure Portal</p>
+    </div>
+    <div class="text-3xl font-mono text-[#e8a838] tracking-widest" id="live-clock">--:--:--</div>
+  </div>
+
+
+  <main class="max-w-[1400px] mx-auto p-8 grid grid-cols-12 gap-8">
+    <!-- Main Grid Content -->
+    <div class="col-span-9 grid grid-cols-2 gap-8">
+      
+      <!-- My Assets -->
+      
+            {% if user.role == 'employee' %}
+      <a href="/employee/assets" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">computer</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">My Assets</h2>
+          <p class="text-gray-400 leading-relaxed">View and manage your assigned IT assets, hardware, and warranties.</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">{{ assignedAssets.length }} Active Devices</span>
+          <span class="material-symbols-outlined text-white/50 group-hover:orange-accent transition-colors">arrow_forward</span>
+        </div>
+      </a>
+      {% elif user.role == 'admin' %}
+      <a href="/admin/assets" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">computer</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">Admin Assets</h2>
+          <p class="text-gray-400 leading-relaxed">View and manage all IT assets in your administrative scope.</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">Manage Fleet</span>
+          <span class="material-symbols-outlined text-white/50 group-hover:orange-accent transition-colors">arrow_forward</span>
+        </div>
+      </a>
+      {% elif user.role == 'super_admin' %}
+      <a href="/superadmin/assets" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">computer</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">All Assets</h2>
+          <p class="text-gray-400 leading-relaxed">Full system visibility. Manage all assets across all departments.</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">Global Fleet View</span>
+          <span class="material-symbols-outlined text-white/50 group-hover:orange-accent transition-colors">arrow_forward</span>
+        </div>
+      </a>
+      {% endif %}
+
+      
+      <!-- Report Issues -->
+      
+      <a href="#" onclick="openModal('ticket-modal')" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">warning</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">Report Issues</h2>
+          <p class="text-gray-400 leading-relaxed">Report issues regarding your assets</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">New Ticket</span>
+          <div class="flex items-center gap-2 text-sm font-bold orange-accent group-hover:scale-105 transition-transform">
+            New Report <span class="material-symbols-outlined text-sm">add_circle</span>
+          </div>
+        </div>
+      </a>
+
+      
+      <!-- Form -->
+      
+      <a href="#" onclick="openModal('form-modal')" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">description</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">Form</h2>
+          <p class="text-gray-400 leading-relaxed">Submit new hardware requests, forms, and infrastructure documentation.</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">Documents</span>
+          <div class="flex items-center gap-2 text-sm font-bold orange-accent group-hover:scale-105 transition-transform">
+            Browse Forms <span class="material-symbols-outlined text-sm">folder_open</span>
+          </div>
+        </div>
+      </a>
+
+
+      <!-- Service -->
+      
+      <a href="#" onclick="openModal('service-modal')" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">settings_suggest</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">Service</h2>
+          <p class="text-gray-400 leading-relaxed">Request new services</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">System Healthy</span>
+          <div class="flex items-center gap-2 text-sm font-bold orange-accent group-hover:scale-105 transition-transform">
+            Logs <span class="material-symbols-outlined text-sm">history</span>
+          </div>
+        </div>
+      </a>
+
+      
+    </div>
+
+    <!-- Sidebar Policies -->
+    <aside class="col-span-3">
+      <div class="glass-card rounded-2xl p-6 h-full border-l-4 border-orange-accent">
+        <div class="flex items-center gap-3 mb-8">
+          <span class="material-symbols-outlined orange-accent text-xl">policy</span>
+          <h3 class="text-xs uppercase tracking-[0.2em] font-bold text-gray-400">Policies</h3>
+        </div>
+        <ul class="space-y-1">
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Data Security Protocol</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Asset Usage Policy</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Maintenance Schedule</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Privacy Standards</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Access Control Regulations</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+    </aside>
+  </main>
+
+  <button class="fixed bottom-8 right-8 h-14 w-14 bg-orange-accent rounded-full shadow-2xl flex items-center justify-center text-black hover:scale-110 active:scale-95 transition-all">
+    <span class="material-symbols-outlined font-bold">add</span>
+  </button>
+
+  
+  <!-- Toast -->
+  <div id="toast" class="toast-notification">Success!</div>
+
+  <!-- Ticket Modal -->
+  <div id="ticket-modal" class="modal-overlay">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeModal('ticket-modal')">&times;</button>
+      <h2 class="modal-title">Raise Support Ticket</h2>
+      <form action="/requests" method="POST">
+        <input type="hidden" name="type" value="Support Ticket">
+        <div class="form-group">
+          <label>Select Asset</label>
+          <select name="asset_id" required>
+            <option value="">-- Choose Asset --</option>
+            {% for asset in assignedAssets %}
+            <option value="{{ asset.id }}">{{ asset.asset_tag }} - {{ asset.brand }} {{ asset.model }}</option>
+            {% endfor %}
+            <option value="none">Other / Not related to a specific asset</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Issue Description</label>
+          <textarea name="justification" rows="4" required placeholder="Describe the issue you are facing..."></textarea>
+        </div>
+        <button type="submit" class="btn-submit">Submit Ticket</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Service Request Modal -->
+  <div id="service-modal" class="modal-overlay">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeModal('service-modal')">&times;</button>
+      <h2 class="modal-title">Request a Service</h2>
+      <form id="service-form" onsubmit="submitAjax(event, '/portal/request-service')">
+        <div class="form-group">
+          <label>Service Category</label>
+          <select name="category" required>
+            <option value="Hardware">Hardware Servicing</option>
+            <option value="Software">Software Installation</option>
+            <option value="Network">Network / Connectivity</option>
+            <option value="Accounts">Account Access / Roles</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Service Sub-Type</label>
+          <input type="text" name="service_type" required placeholder="e.g. Adobe Suite License">
+        </div>
+        <div class="form-group">
+          <label>Details</label>
+          <textarea name="details" rows="3" required placeholder="Provide reasons or details..."></textarea>
+        </div>
+        <button type="submit" class="btn-submit">Submit Request</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Form Modal -->
+  <div id="form-modal" class="modal-overlay">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeModal('form-modal')">&times;</button>
+      <h2 class="modal-title">Fill a Form</h2>
+      <form id="official-form" onsubmit="submitAjax(event, '/portal/submit-form')">
+        <div class="form-group">
+          <label>Form Type</label>
+          <select name="form_name" required>
+            <option value="IT Asset Declaration">IT Asset Declaration</option>
+            <option value="No Objection Certificate">No Objection Certificate (NOC)</option>
+            <option value="Gatepass Request">Gatepass Request</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Relevant Asset Tag (optional)</label>
+          <input type="text" name="form_data[asset_tag]" placeholder="e.g. AST-101">
+        </div>
+        <div class="form-group">
+          <label>Purpose / Remarks</label>
+          <textarea name="form_data[purpose]" rows="3" required></textarea>
+        </div>
+        <button type="submit" class="btn-submit">Submit Form</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // Clock
+    function updateClock() {
+      const now = new Date();
+      const clock = document.getElementById('live-clock');
+      if(clock) clock.innerText = now.toLocaleTimeString('en-US', { hour12: false });
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Modals
+    function openModal(id) {
+      document.getElementById(id).classList.add('active');
+    }
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('active');
+    }
+    window.onclick = function(event) {
+      if (event.target.classList.contains('modal-overlay')) {
+        event.target.classList.remove('active');
+      }
+    }
+
+    // AJAX Form Submit
+    async function submitAjax(e, url) {
+      e.preventDefault();
+      const form = e.target;
+      const formData = new FormData(form);
+      const data = {};
+      formData.forEach((value, key) => {
+        if (key.startsWith('form_data[')) {
+          const subKey = key.match(/\[(.*?)\]/)[1];
+          if (!data.form_data) data.form_data = {};
+          data.form_data[subKey] = value;
+        } else {
+          data[key] = value;
+        }
+      });
+
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        const json = await res.json();
+        if (json.success) {
+          closeModal(form.closest('.modal-overlay').id);
+          form.reset();
+          showToast(json.message);
+        } else {
+          alert(json.error || 'Submission failed');
+        }
+      } catch (err) {
+        alert('Error submitting form');
+      }
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.innerText = msg;
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 3000);
+    }
+  </script>
+
+  
+</body>
+</html>
