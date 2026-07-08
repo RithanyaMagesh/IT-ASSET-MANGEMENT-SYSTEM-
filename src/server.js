@@ -539,8 +539,8 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
  * Directs user to employee-dashboard.html or dashboard.html (admin dashboard) based on their role.
  * Calculates summary metrics, departments, and category percentages for charts.
  */
-app.get('/dashboard', requireAuth, async (req, res) => {
-    if (req.user.role === 'employee') {
+app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
         const emp_id = req.employee.id || 'none';
         
         // Retrieve assets owned by this specific employee
@@ -614,120 +614,166 @@ app.get('/dashboard', requireAuth, async (req, res) => {
             asset_request_counts,
             transfer_request_counts
         });
+    } catch (err) {
+        console.error("Error loading employee assets:", err);
+        res.status(500).send("Error loading employee assets");
+    }
 });
 
 app.get('/admin/assets', requireAuth, requireRole(['admin']), async (req, res) => {
-    const stats = {};
-    stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
-    stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
-    stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
-    stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
-    stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
-    stats.warranty_expiring = (await get(
-        `SELECT count(*) as c
-         FROM assets a
-         WHERE ${WARRANTY_ENABLED_EXPR}
-           AND a.status NOT IN ('pending', 'rejected')
-           AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
-    )).c;
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
 
-    const recent_assets = await query(`
-        SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
-        FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
-        WHERE a.status NOT IN ('pending', 'rejected')
-        ORDER BY a.created_at DESC LIMIT 5
-    `);
-    const recent_requests = await query(`
-        SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
-        FROM requests r JOIN employees e ON r.employee_id = e.id
-        WHERE r.status = 'pending'
-        ORDER BY r.requested_date DESC LIMIT 5
-    `);
+        const recent_assets = await query(`
+            SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+            FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')
+            ORDER BY a.created_at DESC LIMIT 5
+        `);
+        const recent_requests = await query(`
+            SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+            FROM requests r JOIN employees e ON r.employee_id = e.id
+            WHERE r.status = 'pending'
+            ORDER BY r.requested_date DESC LIMIT 5
+        `);
 
-    const department_stats_raw = await query(`
-        SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
-        FROM assets
-        WHERE status NOT IN ('pending', 'rejected')
-        GROUP BY name
-        ORDER BY value DESC
-        LIMIT 5
-    `);
-    let max_dept_value = 0;
-    for (let d of department_stats_raw) {
-        if (d.value > max_dept_value) max_dept_value = d.value;
+        // Fetch department representation stats for visualization
+        const department_stats_raw = await query(`
+            SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 5
+        `);
+        let max_dept_value = 0;
+        for (let d of department_stats_raw) {
+            if (d.value > max_dept_value) max_dept_value = d.value;
+        }
+        const department_stats = department_stats_raw.map(d => ({
+            ...d,
+            percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
+        }));
+
+        // Fetch category counts and assign chart-color styling percentages
+        const category_stats_raw = await query(`
+            SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 6
+        `);
+        const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
+        let current_percent_sum = 0;
+        const category_stats = category_stats_raw.map((c, i) => {
+            let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
+            let start_pct = current_percent_sum;
+            current_percent_sum += pct;
+            return {
+                ...c,
+                color: colors[i % colors.length],
+                percent: pct,
+                start_pct: start_pct,
+                end_pct: current_percent_sum
+            };
+        });
+
+        res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
+    } catch (err) {
+        console.error("Error loading admin assets:", err);
+        res.status(500).send("Error loading admin assets");
     }
+});
 
-    // Admin Dashboard flow
-    const stats = {};
-    stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
-    stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
-    stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
-    stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
-    stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
-    stats.warranty_expiring = (await get(
-        `SELECT count(*) as c
-         FROM assets a
-         WHERE ${WARRANTY_ENABLED_EXPR}
-           AND a.status NOT IN ('pending', 'rejected')
-           AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
-    )).c;
+app.get('/superadmin/assets', requireAuth, requireRole(['super_admin']), async (req, res) => {
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
 
-    const recent_assets = await query(`
-        SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
-        FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
-        WHERE a.status NOT IN ('pending', 'rejected')
-        ORDER BY a.created_at DESC LIMIT 5
-    `);
-    const recent_requests = await query(`
-        SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
-        FROM requests r JOIN employees e ON r.employee_id = e.id
-        WHERE r.status = 'pending'
-        ORDER BY r.requested_date DESC LIMIT 5
-    `);
+        const recent_assets = await query(`
+            SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+            FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')
+            ORDER BY a.created_at DESC LIMIT 5
+        `);
+        const recent_requests = await query(`
+            SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+            FROM requests r JOIN employees e ON r.employee_id = e.id
+            WHERE r.status = 'pending'
+            ORDER BY r.requested_date DESC LIMIT 5
+        `);
 
-    // Fetch department representation stats for visualization
-    const department_stats_raw = await query(`
-        SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
-        FROM assets
-        WHERE status NOT IN ('pending', 'rejected')
-        GROUP BY name
-        ORDER BY value DESC
-        LIMIT 5
-    `);
-    let max_dept_value = 0;
-    for (let d of department_stats_raw) {
-        if (d.value > max_dept_value) max_dept_value = d.value;
+        // Fetch department representation stats for visualization
+        const department_stats_raw = await query(`
+            SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 5
+        `);
+        let max_dept_value = 0;
+        for (let d of department_stats_raw) {
+            if (d.value > max_dept_value) max_dept_value = d.value;
+        }
+        const department_stats = department_stats_raw.map(d => ({
+            ...d,
+            percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
+        }));
+
+        // Fetch category counts and assign chart-color styling percentages
+        const category_stats_raw = await query(`
+            SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 6
+        `);
+        const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
+        let current_percent_sum = 0;
+        const category_stats = category_stats_raw.map((c, i) => {
+            let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
+            let start_pct = current_percent_sum;
+            current_percent_sum += pct;
+            return {
+                ...c,
+                color: colors[i % colors.length],
+                percent: pct,
+                start_pct: start_pct,
+                end_pct: current_percent_sum
+            };
+        });
+
+        res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
+    } catch (err) {
+        console.error("Error loading superadmin assets:", err);
+        res.status(500).send("Error loading superadmin assets");
     }
-    const department_stats = department_stats_raw.map(d => ({
-        ...d,
-        percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
-    }));
-
-    // Fetch category counts and assign chart-color styling percentages
-    const category_stats_raw = await query(`
-        SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
-        FROM assets
-        WHERE status NOT IN ('pending', 'rejected')
-        GROUP BY name
-        ORDER BY value DESC
-        LIMIT 6
-    `);
-    const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
-    let current_percent_sum = 0;
-    const category_stats = category_stats_raw.map((c, i) => {
-        let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
-        let start_pct = current_percent_sum;
-        current_percent_sum += pct;
-        return {
-            ...c,
-            color: colors[i % colors.length],
-            percent: pct,
-            start_pct: start_pct,
-            end_pct: current_percent_sum
-        };
-    });
-
-    res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
 });
 
 // ============================================================
