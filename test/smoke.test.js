@@ -342,6 +342,13 @@ test('admin approving employee request creates specific asset with requested bra
     const request = await dbGet(dbPath, `SELECT id FROM requests WHERE category = ?`, ['Laptop']);
     assert.ok(request.id);
 
+    // Verify request appears in employee "My Asset Requests" as pending
+    const statusRes = await fetch(`${baseUrl}/employee/asset-requests/status`, { headers: { cookie: employeeCookie } });
+    const statusData = await statusRes.json();
+    const reqObj = statusData.find(r => r.id === request.id);
+    assert.ok(reqObj, "Request not found in employee status data");
+    assert.equal(reqObj.status, 'pending');
+
     // Login as admin
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
@@ -354,6 +361,19 @@ test('admin approving employee request creates specific asset with requested bra
 
     assert.equal(approveResponse.status, 302, stderr);
 
+    // Verify request is approved and has fulfilled_asset_id
+    const updatedRequest = await dbGet(dbPath, `SELECT * FROM requests WHERE id = ?`, [request.id]);
+    assert.equal(updatedRequest.status, 'approved');
+    assert.ok(updatedRequest.fulfilled_asset_id);
+
+    // Verify request appears in employee "My Asset Requests" as approved and contains correct details
+    const statusResApproved = await fetch(`${baseUrl}/employee/asset-requests/status`, { headers: { cookie: employeeCookie } });
+    const statusDataApproved = await statusResApproved.json();
+    const reqObjApproved = statusDataApproved.find(r => r.id === request.id);
+    assert.ok(reqObjApproved, "Approved request not found in employee status data");
+    assert.equal(reqObjApproved.status, 'approved');
+    assert.equal(reqObjApproved.fulfilled_asset_id, updatedRequest.fulfilled_asset_id);
+
     // Verify that the asset was created with the exact requested details
     const asset = await dbGet(dbPath, `SELECT * FROM assets WHERE current_owner_id = ?`, [empEmployeeId]);
     assert.ok(asset);
@@ -362,6 +382,18 @@ test('admin approving employee request creates specific asset with requested bra
     assert.equal(asset.serial_number, 'SN-REQ-12345');
     assert.equal(asset.category, 'Laptop');
     assert.equal(asset.status, 'assigned');
+
+    // Verify asset appears in employee's /employee/my-assets
+    const myAssetsRes = await fetch(`${baseUrl}/employee/my-assets`, { headers: { cookie: employeeCookie } });
+    const myAssets = await myAssetsRes.json();
+    const assetInMyAssets = myAssets.find(a => a.id === asset.id);
+    assert.ok(assetInMyAssets, "Asset not found in employee's my-assets list");
+
+    // Verify asset appears in employee inventory (/inventory)
+    const invRes = await fetch(`${baseUrl}/inventory`, { headers: { cookie: employeeCookie } });
+    assert.equal(invRes.status, 200);
+    const invHtml = await invRes.text();
+    assert.match(invHtml, new RegExp(asset.asset_tag));
 });
 
 test('request approval smart matching and duplicate serial error handling', async (t) => {
@@ -487,4 +519,199 @@ test('request approval smart matching and duplicate serial error handling', asyn
     const asset3 = await dbGet(dbPath, `SELECT * FROM assets WHERE id = ?`, ['precision-id']);
     assert.equal(asset3.current_owner_id, empEmployeeId);
     assert.equal(asset3.status, 'assigned');
+});
+
+test('excel import and approval flow preserves employee ownership and requests mapping', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-excel-test-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 5700 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+    
+    // 1. Seed the employee user
+    const bcrypt = require('bcrypt');
+    const empUserId = 'test-excel-emp-user-id';
+    const empEmployeeId = 'test-excel-emp-employee-id';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'excelemp', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Excel Employee', 'testemployee@example.com']);
+
+    // Login as employee & admin
+    const employeeCookie = await login(baseUrl, 'excelemp', 'empPassword123!');
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+    // 2. Generate Excel Buffer
+    const xlsx = require('xlsx');
+    const wb = xlsx.utils.book_new();
+    const data = [
+        {
+            asset_tag: 'AST-EXCEL-001',
+            brand: 'Lenovo',
+            model: 'ThinkPad T14',
+            serial_number: 'SN-EXCEL-001',
+            category: 'Laptop',
+            owner_email: 'testemployee@example.com',
+            purchase_date: '2026-01-01',
+            purchase_cost: 1200
+        }
+    ];
+    const ws = xlsx.utils.json_to_sheet(data);
+    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    // 3. Upload Excel File
+    const formData = new FormData();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    formData.append('excel_file', blob, 'test_import.xlsx');
+
+    const importRes = await fetch(`${baseUrl}/assets/import`, {
+        method: 'POST',
+        headers: {
+            cookie: adminCookie
+        },
+        body: formData
+    });
+    assert.equal(importRes.status, 200, stderr);
+
+    // 4. Verify asset is staged as pending with resolved employee owner
+    const asset = await dbGet(dbPath, `SELECT * FROM assets WHERE asset_tag = ?`, ['AST-EXCEL-001']);
+    assert.ok(asset);
+    assert.equal(asset.status, 'pending');
+    assert.equal(asset.current_owner_id, empEmployeeId);
+    assert.equal(asset.source_type, 'excel_import');
+
+    // Verify request row and approvals row are created in pending state
+    const pendingRequestRow = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+    assert.ok(pendingRequestRow);
+    assert.equal(pendingRequestRow.status, 'pending');
+    assert.equal(pendingRequestRow.request_type, 'Excel Import');
+    assert.equal(pendingRequestRow.justification, 'Imported from Excel: AST-EXCEL-001');
+
+    const pendingApprovalRow = await dbGet(dbPath, `SELECT * FROM approvals WHERE request_id = ?`, [pendingRequestRow.id]);
+    assert.ok(pendingApprovalRow);
+    assert.equal(pendingApprovalRow.status, 'pending');
+    assert.equal(pendingApprovalRow.request_type, 'Excel Import');
+
+    // 5. Verify request appears in employee's requests list as pending
+    const statusRes = await fetch(`${baseUrl}/employee/asset-requests/status`, { headers: { cookie: employeeCookie } });
+    const statusData = await statusRes.json();
+    const pendingRequest = statusData.find(r => r.fulfilled_asset_id === asset.id);
+    assert.ok(pendingRequest);
+    assert.equal(pendingRequest.status, 'pending');
+
+    // 6. Admin approves the Excel import
+    const approveRes = await fetch(`${baseUrl}/pending-imports/${asset.id}/approve`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        redirect: 'manual'
+    });
+    assert.equal(approveRes.status, 302);
+
+    // 7. Verify asset status became 'assigned' and request is 'approved'
+    const approvedAsset = await dbGet(dbPath, `SELECT * FROM assets WHERE id = ?`, [asset.id]);
+    assert.equal(approvedAsset.status, 'assigned');
+    assert.equal(approvedAsset.current_owner_id, empEmployeeId);
+
+    const approvedRequest = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+    assert.ok(approvedRequest);
+    assert.equal(approvedRequest.status, 'approved');
+
+    const approvedApproval = await dbGet(dbPath, `SELECT * FROM approvals WHERE request_id = ?`, [approvedRequest.id]);
+    assert.ok(approvedApproval);
+    assert.equal(approvedApproval.status, 'approved');
+
+    // 8. Verify asset appears on employee dashboard & my-assets
+    const myAssetsRes = await fetch(`${baseUrl}/employee/my-assets`, { headers: { cookie: employeeCookie } });
+    const myAssets = await myAssetsRes.json();
+    assert.ok(myAssets.find(a => a.id === asset.id));
+
+    // Verify it appears in employee inventory (/inventory)
+    const invRes = await fetch(`${baseUrl}/inventory`, { headers: { cookie: employeeCookie } });
+    assert.equal(invRes.status, 200);
+    const invHtml = await invRes.text();
+    assert.match(invHtml, /ThinkPad T14/);
+    assert.match(invHtml, /AST-EXCEL-001/);
+
+    // 9. Import a second asset to test rejection flow
+    const data2 = [
+        {
+            asset_tag: 'AST-EXCEL-002',
+            brand: 'Dell',
+            model: 'Latitude 5420',
+            serial_number: 'SN-EXCEL-002',
+            category: 'Laptop',
+            owner_email: 'testemployee@example.com',
+            purchase_date: '2026-01-01',
+            purchase_cost: 1000
+        }
+    ];
+    const wb2 = xlsx.utils.book_new();
+    const ws2 = xlsx.utils.json_to_sheet(data2);
+    xlsx.utils.book_append_sheet(wb2, ws2, 'Assets');
+    const buf2 = xlsx.write(wb2, { type: 'buffer', bookType: 'xlsx' });
+
+    const formData2 = new FormData();
+    const blob2 = new Blob([buf2], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    formData2.append('excel_file', blob2, 'test_import2.xlsx');
+
+    const importRes2 = await fetch(`${baseUrl}/assets/import`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        body: formData2
+    });
+    assert.equal(importRes2.status, 200, stderr);
+
+    const asset2 = await dbGet(dbPath, `SELECT * FROM assets WHERE asset_tag = ?`, ['AST-EXCEL-002']);
+    assert.ok(asset2);
+
+    const reqRow2 = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset2.id]);
+    assert.ok(reqRow2);
+    assert.equal(reqRow2.status, 'pending');
+
+    const appRow2 = await dbGet(dbPath, `SELECT * FROM approvals WHERE request_id = ?`, [reqRow2.id]);
+    assert.ok(appRow2);
+    assert.equal(appRow2.status, 'pending');
+
+    // Reject the second import
+    const rejectRes = await fetch(`${baseUrl}/pending-imports/${asset2.id}/reject`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        redirect: 'manual'
+    });
+    assert.equal(rejectRes.status, 302);
+
+    // Verify asset is deleted from assets table
+    const deletedAsset = await dbGet(dbPath, `SELECT * FROM assets WHERE id = ?`, [asset2.id]);
+    assert.ok(!deletedAsset);
+
+    // Verify request & approval rows are set to 'rejected'
+    const rejectedReq = await dbGet(dbPath, `SELECT * FROM requests WHERE id = ?`, [reqRow2.id]);
+    assert.equal(rejectedReq.status, 'rejected');
+
+    const rejectedApp = await dbGet(dbPath, `SELECT * FROM approvals WHERE request_id = ?`, [reqRow2.id]);
+    assert.equal(rejectedApp.status, 'rejected');
 });
