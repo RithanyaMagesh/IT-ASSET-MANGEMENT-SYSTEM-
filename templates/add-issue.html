@@ -882,9 +882,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               <div class="form-grid mt-3">
                 <div class="form-group">
                   <label>Related Asset (Optional)</label>
-                  <select name="asset_id" class="form-control">
-                    <option value="">None</option>
-                    <option value="asset1">Dell XPS 15 (Laptop)</option>
+                  <select name="asset_id" class="form-control" required>
+                    <option value="" disabled selected>— Select asset —</option>
+                    {% for a in all_assets %}
+                    <option value="{{ a.id }}">{{ a.asset_tag }} — {{ a.brand }} {{ a.model }}</option>
+                    {% endfor %}
                   </select>
                 </div>
 

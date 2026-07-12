@@ -1096,7 +1096,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       fetch('/employee/my-assets')
         .then(res => res.json())
         .then(data => {
-          if (Array.isArray(data)) renderMyAssets(data);
+          if (Array.isArray(data)) {
+            renderMyAssets(data);
+            const kpiTotalAssets = document.getElementById('kpi-total-assets');
+            if (kpiTotalAssets) kpiTotalAssets.innerText = data.length;
+            const heroAssetsCount = document.getElementById('hero-assets-count');
+            if (heroAssetsCount) heroAssetsCount.innerText = `${data.length} assets assigned`;
+          }
         })
         .catch(console.error);
     }
@@ -1125,6 +1131,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           if (pendingEl) pendingEl.innerText = pending;
           if (approvedEl) approvedEl.innerText = approved;
           if (rejectedEl) rejectedEl.innerText = rejected;
+
+          const kpiPendingRequests = document.getElementById('kpi-pending-requests');
+          if (kpiPendingRequests) kpiPendingRequests.innerText = pending;
+          const heroRequestsCount = document.getElementById('hero-requests-count');
+          if (heroRequestsCount) heroRequestsCount.innerText = `${pending} requests pending`;
         })
         .catch(console.error);
 
