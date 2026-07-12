@@ -1,10 +1,10 @@
 <aside class="sidebar">
-    <div class="sidebar-header">
-      <div class="logo">
-        <img src="/static/img/logo.png" alt="DRDO Logo" class="logo-icon" style="background: none; border-radius: 0; width: 72px; height: 72px; margin-right: 10px;" />
-        <span>D- Sampada</span>
+    <div class="sidebar-header" style="flex-direction: column; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 10px;">
+      <div class="logo" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;">
+        <img src="/static/img/logo.png" alt="DRDO Logo" style="background: none; border-radius: 0; width: 64px; height: 64px;" />
+        <span class="logo-text" style="font-family: var(--font-display); font-weight: 700; font-size: 18px; color: var(--text-primary); letter-spacing: -0.5px; white-space: nowrap;">D-Sampada</span>
       </div>
-      <div style="font-size: 0.75rem; color: #94a3b8; margin-top: 5px; text-align: center; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">
+      <div style="font-size: 0.65rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700; text-align: center;">
         {% if user.role == 'employee' %} Employee Portal
         {% elif user.role == 'admin' %} Admin Portal
         {% elif user.role == 'super_admin' %} Super Admin Portal
@@ -13,7 +13,15 @@
     </div>
 
     <nav class="sidebar-nav">
-      <a href="/dashboard" class="nav-item">
+      {% if user.role == 'employee' %}
+        <a href="/employee/assets" class="nav-item">
+      {% elif user.role == 'admin' %}
+        <a href="/admin/assets" class="nav-item">
+      {% elif user.role == 'super_admin' %}
+        <a href="/superadmin/assets" class="nav-item">
+      {% else %}
+        <a href="/portal" class="nav-item">
+      {% endif %}
         <i data-lucide="layout-dashboard"></i>
         <span>Dashboard</span>
       </a>

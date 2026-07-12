@@ -716,7 +716,16 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </td>
                 <td><span class="badge badge-neutral">{{ asset.asset_usage_status or "—" }}</span></td>
                 <td><span class="badge badge-neutral">{{ asset.in_warranty_status or "—" }}</span></td>
-                <td>{{ asset.asset_owner_pl_no or "—" }}</td>
+                <td>
+                  {% if asset.current_owner_id %}
+                    {{ asset.assigned_to_name }} {% if asset.asset_owner_pl_no %}({{ asset.asset_owner_pl_no }}){% endif %}
+                  {% else %}
+                    <span style="color: var(--accent-amber); font-weight: 500;">
+                      ⚠️ No owner resolved<br>
+                      <span style="font-size: 11px; color: var(--text-secondary);">(Will become 'Available')</span>
+                    </span>
+                  {% endif %}
+                </td>
                 <td>{{ asset.monitor_make or "—" }}</td>
                 <td>
                   <div style="display:flex; gap:8px;">

@@ -679,12 +679,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         {% endif %}
 
         <!-- Tab Controls -->
-        {% if user.role != 'employee' %}
         <div class="fade-up delay-2" style="margin-bottom: 20px; display: flex; gap: 10px;">
           <button id="tab-manual" class="btn btn-primary" onclick="switchTab('manual')">Manual Entry</button>
           <button id="tab-import" class="btn btn-outline" onclick="switchTab('import')">Import from Excel</button>
         </div>
-        {% endif %}
 
         <script>
           function switchTab(tab) {
@@ -709,7 +707,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         </script>
 
         <!-- Import Form Container -->
-        {% if user.role != 'employee' %}
         <div id="form-import" class="card fade-up delay-2" style="max-width: 800px; display: none;">
           <h2 style="margin-bottom: 16px;">Import Assets from Excel</h2>
           <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 14px;">
@@ -727,7 +724,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             </div>
           </form>
         </div>
-        {% endif %}
 
         <div id="form-manual" class="card fade-up delay-2" style="max-width: 800px;">
           <form method="POST" action="/assets">
@@ -735,21 +731,21 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               
 
             
-<div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Brand *</label>
-                <input type="text" name="brand" autocomplete="off" required value="{{ values.brand }}" placeholder="Dell, HP, Apple..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+              <div>
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Brand {% if user.role != 'employee' %}*{% endif %}</label>
+                <input type="text" name="brand" autocomplete="off" {% if user.role != 'employee' %}required{% endif %} value="{{ values.brand }}" placeholder="Dell, HP, Apple..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Model *</label>
-                <input type="text" name="model" autocomplete="off" required value="{{ values.model }}" placeholder="ThinkPad X1, MacBook Pro..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Model {% if user.role != 'employee' %}*{% endif %}</label>
+                <input type="text" name="model" autocomplete="off" {% if user.role != 'employee' %}required{% endif %} value="{{ values.model }}" placeholder="ThinkPad X1, MacBook Pro..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Asset Tag (auto if blank)</label>
                 <input type="text" name="asset_tag" value="{{ values.asset_tag }}" placeholder="AST-1001" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
               </div>
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Serial Number *</label>
-                <input type="text" name="serial_number" autocomplete="off" value="{{ values.serial_number }}" placeholder="SN-XXXXXXXX" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;" required>
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Serial Number {% if user.role != 'employee' %}*{% endif %}</label>
+                <input type="text" name="serial_number" autocomplete="off" value="{{ values.serial_number }}" placeholder="SN-XXXXXXXX" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;" {% if user.role != 'employee' %}required{% endif %}>
               </div>
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Category *</label>
@@ -775,12 +771,12 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </select>
               </div>
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Department *</label>
-                <input type="text" name="department" required value="{{ values.department }}" placeholder="IT, HR, Finance..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Department {% if user.role != 'employee' %}*{% endif %}</label>
+                <input type="text" name="department" {% if user.role != 'employee' %}required{% endif %} value="{{ values.department }}" placeholder="IT, HR, Finance..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Location *</label>
-                <input type="text" name="location" required value="{{ values.location }}" placeholder="Bengaluru, Mumbai..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Location {% if user.role != 'employee' %}*{% endif %}</label>
+                <input type="text" name="location" {% if user.role != 'employee' %}required{% endif %} value="{{ values.location }}" placeholder="Bengaluru, Mumbai..." style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Purchase Date</label>
@@ -835,16 +831,16 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               
               
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Status (Usage) *</label>
-                <select name="asset_usage_status" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Status (Usage) {% if user.role != 'employee' %}*{% endif %}</label>
+                <select name="asset_usage_status" {% if user.role != 'employee' %}required{% endif %} style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
                   <option value="">Select...</option>
                   <option value="In Use" {% set curr_aus = values.asset_usage_status if values else (asset.asset_usage_status if asset else '') %} {% if curr_aus == 'In Use' %}selected{% endif %}>In Use</option>
                   <option value="Condemn" {% if curr_aus == 'Condemn' %}selected{% endif %}>Condemn</option>
                 </select>
               </div>
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">In Warranty *</label>
-                <select name="in_warranty_status" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">In Warranty {% if user.role != 'employee' %}*{% endif %}</label>
+                <select name="in_warranty_status" {% if user.role != 'employee' %}required{% endif %} style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
                   <option value="">Select...</option>
                   <option value="Yes" {% set curr_warr = values.in_warranty_status if values else (asset.in_warranty_status if asset else '') %} {% if curr_warr == 'Yes' %}selected{% endif %}>Yes</option>
                   <option value="No" {% if curr_warr == 'No' %}selected{% endif %}>No</option>

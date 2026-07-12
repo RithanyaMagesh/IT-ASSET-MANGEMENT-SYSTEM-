@@ -145,7 +145,7 @@
   <!-- Top Navigation -->
   <header class="border-b border-white/10 px-8 py-4 flex justify-between items-center sticky top-0 bg-[#060a14]/80 backdrop-blur-md z-50">
     <div class="flex items-center gap-4">
-      <img src="/static/img/logo.png" alt="D-Sampada Logo" class="h-36 w-36 rounded-full border border-white/20">
+      <img src="/static/img/logo.png" alt="D-Sampada Logo" class="h-10 w-10 rounded-full border border-white/20">
       <div>
         <h1 class="text-2xl font-bold tracking-tight">D-Sampada</h1>
         <p class="text-[10px] uppercase tracking-[0.2em] text-gray-400 font-semibold" style="margin-top: -2px;">IT Infrastructure</p>
@@ -176,7 +176,7 @@
   
   <div class="max-w-[1400px] mx-auto px-8 pt-8 flex justify-between items-center">
     <div>
-      <h2 class="text-3xl font-bold mb-1">Welcome, {{ employee.first_name if employee else user.username }}</h2>
+      <h2 class="text-3xl font-bold mb-1">Welcome, {{ employee.name if employee.name else user.username }}</h2>
       <p class="text-gray-400">Your IT Infrastructure Portal</p>
     </div>
     <div class="text-3xl font-mono text-[#e8a838] tracking-widest" id="live-clock">--:--:--</div>
@@ -349,8 +349,7 @@
     <div class="modal-content">
       <button class="modal-close" onclick="closeModal('ticket-modal')">&times;</button>
       <h2 class="modal-title">Raise Support Ticket</h2>
-      <form action="/requests" method="POST">
-        <input type="hidden" name="type" value="Support Ticket">
+      <form action="/maintenance" method="POST">
         <div class="form-group">
           <label>Select Asset</label>
           <select name="asset_id" required>
@@ -358,12 +357,11 @@
             {% for asset in assignedAssets %}
             <option value="{{ asset.id }}">{{ asset.asset_tag }} - {{ asset.brand }} {{ asset.model }}</option>
             {% endfor %}
-            <option value="none">Other / Not related to a specific asset</option>
           </select>
         </div>
         <div class="form-group">
           <label>Issue Description</label>
-          <textarea name="justification" rows="4" required placeholder="Describe the issue you are facing..."></textarea>
+          <textarea name="issue_description" rows="4" required placeholder="Describe the issue you are facing..."></textarea>
         </div>
         <button type="submit" class="btn-submit">Submit Ticket</button>
       </form>

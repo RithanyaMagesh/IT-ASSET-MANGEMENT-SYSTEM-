@@ -478,11 +478,15 @@ app.get('/portal', requireAuth, async (req, res) => {
     try {
         const stats = await getNavStats(req.user, req.employee);
         
-        // Fetch assigned assets for the employee to show in dropdowns
-        const assignedAssets = req.employee ? await query(
-            `SELECT id, asset_tag, brand, model FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
-            [req.employee.id]
-        ) : [];
+        // Fetch assigned assets for the employee, or all assets for admin/super_admin to show in dropdowns
+        const assignedAssets = req.user.role === 'employee'
+            ? (req.employee ? await query(
+                `SELECT id, asset_tag, brand, model FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
+                [req.employee.id]
+              ) : [])
+            : await query(`SELECT id, asset_tag, brand, model FROM assets ORDER BY asset_tag`);
+
+        console.log("PORTAL GET - User:", req.user.username, "Role:", req.user.role, "Employee:", req.employee, "Assets Count:", assignedAssets.length);
 
         res.render('employee-portal.html', {
             user: req.user,
@@ -581,24 +585,10 @@ app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, 
         // Fetch request count statistics (aggregating normal requests and pending Excel imports)
         const assetRequestRows = await query(
             `SELECT status, count(*) as count
-             FROM (
-                SELECT status
-                FROM requests
-                WHERE employee_id = ?
-
-                UNION ALL
-
-                SELECT CASE
-                    WHEN a.status = 'pending' THEN 'pending'
-                    WHEN a.status = 'rejected' THEN 'rejected'
-                    ELSE 'approved'
-                END as status
-                FROM assets a
-                WHERE a.source_type = 'excel_import'
-                  AND (a.source_user_id = ? OR a.current_owner_id = ?)
-             )
+             FROM requests
+             WHERE employee_id = ?
              GROUP BY status`,
-            [emp_id, req.user.id, emp_id]
+            [emp_id]
         );
         const asset_request_counts = { pending: 0, approved: 0, rejected: 0 };
         assetRequestRows.forEach(row => {
@@ -1196,16 +1186,47 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                     continue;
                 }
 
-                // Resolve owner relation via email
+                // Resolve owner relation via normalized key columns
+                const normRow = {};
+                for (const k of Object.keys(row)) {
+                    const normKey = k.toLowerCase().replace(/[\s_-]+/g, '');
+                    normRow[normKey] = row[k];
+                }
+
                 let current_owner_id = null;
-                if (owner_email) {
-                    const ownerStr = String(owner_email).trim();
-                    const emp = await tx.get(`SELECT id FROM employees WHERE email = ?`, [ownerStr]);
-                    if (emp) {
-                        current_owner_id = emp.id;
-                    } else {
-                        skippedReasons.push(`Row ${rowNum} Warning: Owner email ${ownerStr} not found, imported with NULL owner`);
+                const rawId = normRow.employeeid;
+                const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
+                const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
+
+                if (rawId) {
+                    const idStr = String(rawId).trim();
+                    const emp = await tx.get(`SELECT id FROM employees WHERE id = ?`, [idStr]);
+                    if (emp) current_owner_id = emp.id;
+                }
+
+                if (!current_owner_id && rawEmail) {
+                    const emailStr = String(rawEmail).trim();
+                    const emp = await tx.get(`SELECT id FROM employees WHERE email = ?`, [emailStr]);
+                    if (emp) current_owner_id = emp.id;
+                }
+
+                if (!current_owner_id && rawName) {
+                    const nameStr = String(rawName).trim();
+                    if (nameStr.includes('@')) {
+                        const emp = await tx.get(`SELECT id FROM employees WHERE email = ?`, [nameStr]);
+                        if (emp) current_owner_id = emp.id;
                     }
+                    if (!current_owner_id) {
+                        let emp = await tx.get(`SELECT id FROM employees WHERE name = ?`, [nameStr]);
+                        if (!emp) {
+                            emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE u.username = ?`, [nameStr]);
+                        }
+                        if (emp) current_owner_id = emp.id;
+                    }
+                }
+
+                if (!current_owner_id) {
+                    skippedReasons.push(`Row ${rowNum} Warning: Owner not resolved for asset ${asset_tag}. Staged as NULL owner.`);
                 }
 
                 const id = uuidv4();
@@ -1230,6 +1251,21 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                      system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
                      network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue, 'excel_import', req.user.id]
                 );
+
+                if (current_owner_id) {
+                    const reqId = uuidv4();
+                    await tx.run(
+                        `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id)
+                         VALUES (?, ?, 'Excel Import', ?, ?, 'pending', ?)`,
+                        [reqId, current_owner_id, category || 'Other', `Imported from Excel: ${asset_tag}`, id]
+                    );
+                    await tx.run(
+                        `INSERT INTO approvals (id, request_id, request_type, status)
+                         VALUES (?, ?, 'Excel Import', 'pending')`,
+                        [uuidv4(), reqId]
+                    );
+                }
+
                 await tx.run(
                     `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
                     [uuidv4(), id, 'Imported', `Asset ${asset_tag} imported from Excel.`, req.user.id]
@@ -1256,7 +1292,13 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
  */
 app.get('/pending-imports', requireAuth, requireAdmin, async (req, res) => {
     try {
-        const assets = await query(`SELECT * FROM assets WHERE status = 'pending' ORDER BY purchase_date DESC`);
+        const assets = await query(`
+            SELECT a.*, e.name as assigned_to_name
+            FROM assets a
+            LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status = 'pending'
+            ORDER BY a.purchase_date DESC
+        `);
         res.render('pending-imports.html', { req, user: req.user, assets, activePage: 'pending-imports' });
     } catch (err) {
         console.error('Error fetching pending imports:', err);
@@ -1271,17 +1313,49 @@ app.get('/pending-imports', requireAuth, requireAdmin, async (req, res) => {
 app.post('/pending-imports/:id/approve', requireAuth, requireAdmin, async (req, res) => {
     try {
         await transaction(async (tx) => {
-            const result = await tx.run(
-                `UPDATE assets
-                 SET status = CASE WHEN current_owner_id IS NULL THEN 'available' ELSE 'assigned' END
-                 WHERE id = ? AND status = 'pending'`,
-                [req.params.id]
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ? AND status = 'pending'`, [req.params.id]);
+            if (!asset) return;
+
+            const newStatus = asset.current_owner_id ? 'assigned' : 'available';
+            await tx.run(
+                `UPDATE assets SET status = ? WHERE id = ?`,
+                [newStatus, asset.id]
             );
-            if (result.changes === 0) return;
+
             await tx.run(
                 `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-                [uuidv4(), req.params.id, 'Import Approved', 'Excel import was approved by admin.', req.user.id]
+                [uuidv4(), asset.id, 'Import Approved', 'Excel import was approved by admin.', req.user.id]
             );
+
+            if (asset.current_owner_id) {
+                const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                if (!reqRow) {
+                    const reqId = uuidv4();
+                    await tx.run(
+                        `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id, decided_by, decision_date)
+                         VALUES (?, ?, 'Excel Import', ?, ?, 'approved', ?, ?, CURRENT_TIMESTAMP)`,
+                        [reqId, asset.current_owner_id, asset.category || 'Other', `Imported from Excel: ${asset.asset_tag}`, asset.id, req.user.id]
+                    );
+                    await tx.run(
+                        `INSERT INTO approvals (id, request_id, request_type, status, decided_by, decided_date)
+                         VALUES (?, ?, 'Excel Import', 'approved', ?, CURRENT_TIMESTAMP)`,
+                        [uuidv4(), reqId, req.user.id]
+                    );
+                } else {
+                    await tx.run(
+                        `UPDATE requests 
+                         SET status = 'approved', decided_by = ?, decision_date = CURRENT_TIMESTAMP
+                         WHERE id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                    await tx.run(
+                        `UPDATE approvals
+                         SET status = 'approved', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                         WHERE request_id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                }
+            }
         });
         res.redirect('/pending-imports');
     } catch (err) {
@@ -1299,11 +1373,31 @@ app.post('/pending-imports/:id/reject', requireAuth, requireAdmin, async (req, r
         await transaction(async (tx) => {
             const asset = await tx.get(`SELECT * FROM assets WHERE id = ? AND status = 'pending'`, [req.params.id]);
             if (!asset) return;
+
             await tx.run(
                 ASSET_ARCHIVE_INSERT_SQL,
                 buildAssetArchiveValues({ ...asset, source_type: asset.source_type || 'excel_import' }, req.user.id, 'Import Rejected by Admin')
             );
             await tx.run(`DELETE FROM asset_history WHERE asset_id = ?`, [req.params.id]);
+            
+            if (asset.current_owner_id) {
+                const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                if (reqRow) {
+                    await tx.run(
+                        `UPDATE requests 
+                         SET status = 'rejected', decided_by = ?, decision_date = CURRENT_TIMESTAMP 
+                         WHERE id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                    await tx.run(
+                        `UPDATE approvals
+                         SET status = 'rejected', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                         WHERE request_id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                }
+            }
+
             await tx.run(`DELETE FROM assets WHERE id = ?`, [req.params.id]);
         });
         res.redirect('/pending-imports');
@@ -1320,18 +1414,47 @@ app.post('/pending-imports/:id/reject', requireAuth, requireAdmin, async (req, r
 app.post('/pending-imports/approve-all', requireAuth, requireAdmin, async (req, res) => {
     try {
         await transaction(async (tx) => {
-            const pendingAssets = await tx.query(`SELECT id FROM assets WHERE status = 'pending'`);
+            const pendingAssets = await tx.query(`SELECT * FROM assets WHERE status = 'pending'`);
             for (const asset of pendingAssets) {
+                const newStatus = asset.current_owner_id ? 'assigned' : 'available';
                 await tx.run(
-                    `UPDATE assets
-                     SET status = CASE WHEN current_owner_id IS NULL THEN 'available' ELSE 'assigned' END
-                     WHERE id = ? AND status = 'pending'`,
-                    [asset.id]
+                    `UPDATE assets SET status = ? WHERE id = ?`,
+                    [newStatus, asset.id]
                 );
                 await tx.run(
                     `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
                     [uuidv4(), asset.id, 'Import Approved', 'Excel import was approved by admin (bulk).', req.user.id]
                 );
+
+                if (asset.current_owner_id) {
+                    const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                    if (!reqRow) {
+                        const reqId = uuidv4();
+                        await tx.run(
+                            `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id, decided_by, decision_date)
+                             VALUES (?, ?, 'Excel Import', ?, ?, 'approved', ?, ?, CURRENT_TIMESTAMP)`,
+                            [reqId, asset.current_owner_id, asset.category || 'Other', `Imported from Excel: ${asset.asset_tag}`, asset.id, req.user.id]
+                        );
+                        await tx.run(
+                            `INSERT INTO approvals (id, request_id, request_type, status, decided_by, decided_date)
+                             VALUES (?, ?, 'Excel Import', 'approved', ?, CURRENT_TIMESTAMP)`,
+                            [uuidv4(), reqId, req.user.id]
+                        );
+                    } else {
+                        await tx.run(
+                            `UPDATE requests 
+                             SET status = 'approved', decided_by = ?, decision_date = CURRENT_TIMESTAMP
+                             WHERE id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                        await tx.run(
+                            `UPDATE approvals
+                             SET status = 'approved', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                             WHERE request_id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                    }
+                }
             }
         });
         res.redirect('/pending-imports');
@@ -1351,6 +1474,25 @@ app.post('/pending-imports/reject-all', requireAuth, requireAdmin, async (req, r
                     buildAssetArchiveValues({ ...asset, source_type: asset.source_type || 'excel_import' }, req.user.id, 'Import Rejected by Admin (bulk)')
                 );
                 await tx.run(`DELETE FROM asset_history WHERE asset_id = ?`, [asset.id]);
+                
+                if (asset.current_owner_id) {
+                    const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                    if (reqRow) {
+                        await tx.run(
+                            `UPDATE requests 
+                             SET status = 'rejected', decided_by = ?, decision_date = CURRENT_TIMESTAMP 
+                             WHERE id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                        await tx.run(
+                            `UPDATE approvals
+                             SET status = 'rejected', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                             WHERE request_id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                    }
+                }
+
                 await tx.run(`DELETE FROM assets WHERE id = ?`, [asset.id]);
             }
         });
@@ -1604,6 +1746,7 @@ app.post('/api/assets/:id/archive', requireAuth, async (req, res) => {
             );
             await tx.run(`DELETE FROM maintenance WHERE asset_id = ?`, [req.params.id]);
             await tx.run(`DELETE FROM transfers WHERE asset_id = ?`, [req.params.id]);
+            await tx.run(`UPDATE requests SET fulfilled_asset_id = NULL WHERE fulfilled_asset_id = ?`, [req.params.id]);
             await tx.run(`DELETE FROM assets WHERE id = ?`, [req.params.id]);
         });
         res.redirect('/inventory');
@@ -1943,23 +2086,16 @@ app.get('/requests', requireAuth, async (req, res) => {
                    'import' as entry_kind,
                    'import-' || a.id as polling_id
             FROM assets a
-            JOIN employees e ON e.id = ?
-            WHERE (
-                a.current_owner_id = ? 
-                OR a.source_user_id = ?
-                OR EXISTS (
-                    SELECT 1
-                    FROM asset_history h
-                    WHERE h.asset_id = a.id
-                      AND h.event_type = 'Imported'
-                      AND (h.created_by = ? OR a.current_owner_id = ?)
-                )
-            )
-            AND (
-                a.source_type = 'excel_import'
-                OR EXISTS (SELECT 1 FROM asset_history h WHERE h.asset_id = a.id AND h.event_type = 'Imported')
-            )
-        `, [req.employee.id || 'none', req.employee.id || 'none', req.user.id, req.user.id, req.employee.id || 'none']);
+            JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.current_owner_id = ?
+              AND (
+                  a.source_type = 'excel_import'
+                  OR EXISTS (SELECT 1 FROM asset_history h WHERE h.asset_id = a.id AND h.event_type = 'Imported')
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM requests r WHERE r.fulfilled_asset_id = a.id
+              )
+        `, [req.employee.id || 'none']);
 
         const archivedImports = await query(`
             SELECT 'import-' || aa.original_asset_id as id, e.name as employee_name, e.department,
@@ -1974,9 +2110,12 @@ app.get('/requests', requireAuth, async (req, res) => {
             FROM asset_archive aa
             JOIN employees e ON e.id = ?
             WHERE aa.source_type = 'excel_import'
-              AND aa.source_user_id = ?
+              AND (aa.source_user_id = ? OR aa.user_name = ?)
               AND aa.status = 'rejected'
-        `, [req.employee.id || 'none', req.user.id]);
+              AND NOT EXISTS (
+                  SELECT 1 FROM requests r WHERE r.fulfilled_asset_id = aa.original_asset_id
+              )
+        `, [req.employee.id || 'none', req.user.id, req.employee.name || 'none']);
 
         const importedById = new Map();
         importedAssets.forEach(row => importedById.set(row.id, row));
@@ -2050,7 +2189,7 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
             const reqDetails = parseRequestJustification(requestRow.justification);
 
             // 1. Try to match by Serial Number if provided
-            if (reqDetails.serial) {
+            if (reqDetails.serial && reqDetails.serial !== 'N/A') {
                 const existingAsset = await tx.get(`SELECT id, asset_tag, brand, model, status FROM assets WHERE serial_number = ?`, [reqDetails.serial]);
                 if (existingAsset) {
                     if (existingAsset.status === 'available') {
@@ -2068,7 +2207,7 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
             }
 
             // 2. Try to match by Brand and Model if not yet assigned
-            if (!assignedAssetId && reqDetails.brand && reqDetails.model) {
+            if (!assignedAssetId && reqDetails.brand && reqDetails.brand !== 'N/A' && reqDetails.model && reqDetails.model !== 'N/A') {
                 const matchingAsset = await tx.get(
                     `SELECT id FROM assets WHERE status = 'available' AND category = ? AND brand LIKE ? AND model LIKE ? LIMIT 1`,
                     [requestRow.category, `%${reqDetails.brand}%`, `%${reqDetails.model}%`]
@@ -2101,10 +2240,11 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
             if (!assignedAssetId) {
                 assignedAssetId = uuidv4();
                 const last = await tx.get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
-                const num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
+                let num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
+                if (isNaN(num)) num = 999;
                 const new_asset_tag = `AST-${num + 1}`;
 
-                if (reqDetails.brand && reqDetails.model && reqDetails.serial) {
+                if (reqDetails.serial && reqDetails.serial !== 'N/A') {
                     // Double check serial number uniqueness
                     const dupSerial = await tx.get(`SELECT id, asset_tag, brand, model, status FROM assets WHERE serial_number = ?`, [reqDetails.serial]);
                     if (dupSerial) {
@@ -2112,45 +2252,31 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
                         err.statusCode = 400;
                         throw err;
                     }
-
-                    await tx.run(
-                        `INSERT INTO assets (
-                            id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id,
-                            asset_usage_status, in_warranty_status
-                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?)`,
-                        [
-                            assignedAssetId, 
-                            new_asset_tag, 
-                            reqDetails.brand, 
-                            reqDetails.model, 
-                            reqDetails.serial, 
-                            requestRow.category || 'Unknown', 
-                            reqDetails.department || emp.department, 
-                            reqDetails.location || emp.location, 
-                            requestRow.employee_id,
-                            reqDetails.usage || null,
-                            reqDetails.warranty || null
-                        ]
-                    );
-                } else {
-                    const new_serial = `REQ-${assignedAssetId.substring(0,8).toUpperCase()}`;
-                    await tx.run(
-                        `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                        [
-                            assignedAssetId, 
-                            new_asset_tag, 
-                            reqDetails.brand || 'Pending Procurement', 
-                            reqDetails.model || requestRow.category || 'Unknown', 
-                            reqDetails.serial || new_serial, 
-                            requestRow.category || 'Unknown', 
-                            emp.department, 
-                            emp.location, 
-                            'assigned', 
-                            requestRow.employee_id
-                        ]
-                    );
                 }
+
+                const brandVal = (reqDetails.brand && reqDetails.brand !== 'N/A') ? reqDetails.brand : 'Pending Procurement';
+                const modelVal = (reqDetails.model && reqDetails.model !== 'N/A') ? reqDetails.model : (requestRow.category || 'Unknown');
+                const serialVal = (reqDetails.serial && reqDetails.serial !== 'N/A') ? reqDetails.serial : `REQ-${assignedAssetId.substring(0,8).toUpperCase()}`;
+
+                await tx.run(
+                    `INSERT INTO assets (
+                        id, asset_tag, brand, model, serial_number, category, department, location, status, current_owner_id,
+                        asset_usage_status, in_warranty_status
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'assigned', ?, ?, ?)`,
+                    [
+                        assignedAssetId, 
+                        new_asset_tag, 
+                        brandVal, 
+                        modelVal, 
+                        serialVal, 
+                        requestRow.category || 'Unknown', 
+                        reqDetails.department || emp.department, 
+                        reqDetails.location || emp.location, 
+                        requestRow.employee_id,
+                        reqDetails.usage || null,
+                        reqDetails.warranty || null
+                    ]
+                );
             }
 
             await tx.run(
@@ -2321,7 +2447,10 @@ app.get('/employee/asset-requests/status', requireAuth, async (req, res) => {
                     a.asset_tag as fulfilled_asset_tag
              FROM assets a
              WHERE a.source_type = 'excel_import'
-               AND (a.source_user_id = ? OR a.current_owner_id = ?)
+               AND a.current_owner_id = ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM requests r WHERE r.fulfilled_asset_id = a.id
+               )
 
              UNION ALL
 
@@ -2331,15 +2460,16 @@ app.get('/employee/asset-requests/status', requireAuth, async (req, res) => {
                     aa.asset_tag as fulfilled_asset_tag
              FROM asset_archive aa
              WHERE aa.source_type = 'excel_import'
-               AND (aa.source_user_id = ? OR aa.user_name = ? OR aa.archived_by = ?)
-               AND aa.status = 'rejected'`,
+               AND (aa.source_user_id = ? OR aa.user_name = ?)
+               AND aa.status = 'rejected'
+               AND NOT EXISTS (
+                   SELECT 1 FROM requests r WHERE r.fulfilled_asset_id = aa.original_asset_id
+               )`,
             [
                 req.employee.id || 'none',
-                req.user.id,
                 req.employee.id || 'none',
                 req.user.id,
-                req.employee.name || 'none',
-                req.user.id
+                req.employee.name || 'none'
             ]
         );
         res.json(statuses);
@@ -2502,8 +2632,16 @@ app.get('/requests/new', requireAuth, (req, res) => {
     res.redirect('/requests');
 });
 
-app.get('/maintenance/new', requireAuth, (req, res) => {
-    res.render('add-issue.html', { error: null });
+app.get('/maintenance/new', requireAuth, async (req, res) => {
+    try {
+        const all_assets = req.user.role === 'employee'
+            ? (req.employee ? await query(`SELECT id, asset_tag, brand, model FROM assets WHERE current_owner_id = ? ORDER BY asset_tag`, [req.employee.id]) : [])
+            : await query(`SELECT id, asset_tag, brand, model FROM assets ORDER BY asset_tag`);
+        res.render('add-issue.html', { error: null, all_assets, user: req.user });
+    } catch (err) {
+        console.error('Error loading maintenance/new:', err);
+        res.render('add-issue.html', { error: 'Error loading assets', all_assets: [] });
+    }
 });
 
 // ============================================================
