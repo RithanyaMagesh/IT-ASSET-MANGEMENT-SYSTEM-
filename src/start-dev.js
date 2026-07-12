@@ -1,4 +1,4 @@
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -9,8 +9,52 @@ if (!process.env.NODE_ENV) {
 const dbFile = path.resolve(__dirname, '../database.sqlite');
 const serverScript = path.resolve(__dirname, 'server.js');
 
+function killPort(port) {
+    try {
+        let killed = false;
+        if (process.platform === 'win32') {
+            const output = execSync(`netstat -ano`).toString();
+            const lines = output.split('\n');
+            const pids = new Set();
+            for (const line of lines) {
+                if (line.includes(`:${port}`)) {
+                    const parts = line.trim().split(/\s+/);
+                    const localAddress = parts[1] || '';
+                    if (localAddress.endsWith(`:${port}`)) {
+                        const pid = parts[parts.length - 1];
+                        if (pid && pid !== '0' && pid !== 'LISTENING' && /^\d+$/.test(pid)) {
+                            pids.add(pid);
+                        }
+                    }
+                }
+            }
+            for (const pid of pids) {
+                console.log(`[0] Found process ${pid} on port ${port}. Terminating it...`);
+                execSync(`taskkill /PID ${pid} /F`);
+                killed = true;
+            }
+        } else {
+            const pid = execSync(`lsof -t -i:${port}`).toString().trim();
+            if (pid) {
+                console.log(`[0] Found process ${pid} on port ${port}. Terminating it...`);
+                execSync(`kill -9 ${pid}`);
+                killed = true;
+            }
+        }
+        if (killed) {
+            // Give the OS a brief moment to clean up process resources and release SQLite file locks
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+        }
+    } catch (e) {
+        // Port not in use or failed to kill
+    }
+}
+
 async function main() {
     console.log("=== D- Sampada Startup Sequence ===");
+    
+    const port = process.env.PORT || 3000;
+    killPort(port);
     
     let shouldSeed = false;
     
@@ -75,10 +119,10 @@ async function main() {
 
     // 4. Open Browser
     setTimeout(async () => {
-        console.log("[5] Opening browser to http://localhost:3000");
+        console.log(`[5] Opening browser to http://localhost:${port}`);
         try {
             const open = (await import('open')).default;
-            await open('http://localhost:3000');
+            await open(`http://localhost:${port}`);
         } catch (e) {
             console.log("Could not open browser automatically.");
         }

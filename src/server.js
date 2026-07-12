@@ -280,7 +280,11 @@ const requireAuth = async (req, res, next) => {
         );
         if (!user) throw new Error('User not found');
         req.user = user;
-        req.employee = { id: user.emp_id, name: user.emp_name, department: user.emp_department };
+        req.employee = {
+            id: user.emp_id || 'none',
+            name: user.emp_name || user.username,
+            department: user.emp_department || 'none'
+        };
         res.locals.user = {
             id: user.id,
             username: user.username,
@@ -339,9 +343,23 @@ const requireRole = (roles) => {
 
 /**
  * GET /
- * Root route redirects to the home dashboard page.
+ * Renders the landing page if not authenticated, or redirects based on user role.
  */
-app.get('/', (req, res) => res.redirect('/dashboard'));
+app.get('/', (req, res) => {
+    const token = req.cookies.token;
+    if (token) {
+        try {
+            const decoded = jwt.verify(token, JWT_SECRET);
+            if (decoded.role === 'employee') {
+                return res.redirect('/portal');
+            }
+            return res.redirect('/dashboard');
+        } catch (err) {
+            // invalid token, fall through to render landing page
+        }
+    }
+    res.render('landing-page.html');
+});
 
 /**
  * GET /login
@@ -496,9 +514,9 @@ app.post('/portal/request-service', requireAuth, requireRole(['employee']), asyn
             );
 
             await tx.run(
-                `INSERT INTO approvals (id, request_id, approver_role, status)
+                `INSERT INTO approvals (id, request_id, request_type, status)
                  VALUES (?, ?, ?, 'pending')`,
-                [uuidv4(), reqId, 'it_admin']
+                [uuidv4(), reqId, 'Service Request']
             );
         });
         res.json({ success: true, message: 'Service request submitted successfully' });
@@ -522,9 +540,9 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
             );
 
             await tx.run(
-                `INSERT INTO approvals (id, request_id, approver_role, status)
+                `INSERT INTO approvals (id, request_id, request_type, status)
                  VALUES (?, ?, ?, 'pending')`,
-                [uuidv4(), reqId, 'it_admin']
+                [uuidv4(), reqId, 'Form Submission']
             );
         });
         res.json({ success: true, message: 'Form submitted successfully' });
@@ -540,8 +558,22 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
 
 /**
  * GET /dashboard
- * Directs user to employee-dashboard.html or dashboard.html (admin dashboard) based on their role.
- * Calculates summary metrics, departments, and category percentages for charts.
+ * Acts as a router route that redirects authenticated users to their specific dashboard based on role.
+ */
+app.get('/dashboard', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') {
+        return res.redirect('/portal');
+    } else if (req.user.role === 'admin') {
+        return res.redirect('/admin/assets');
+    } else if (req.user.role === 'super_admin') {
+        return res.redirect('/superadmin/assets');
+    }
+    res.redirect('/portal');
+});
+
+/**
+ * GET /employee/assets
+ * Renders the dashboard page containing information about assets owned/assigned to the logged-in employee.
  */
 app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, res) => {
     try {
@@ -605,11 +637,15 @@ app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, 
             transfer_request_counts
         });
     } catch (err) {
-        console.error("Error loading employee assets:", err);
-        res.status(500).send("Error loading employee assets");
+        console.error('Error loading employee assets:', err);
+        res.status(500).send('Error loading employee assets');
     }
 });
 
+/**
+ * GET /admin/assets
+ * Renders the dashboard page containing overview stats of all active assets for admins.
+ */
 app.get('/admin/assets', requireAuth, requireRole(['admin']), async (req, res) => {
     try {
         const stats = {};
@@ -683,11 +719,15 @@ app.get('/admin/assets', requireAuth, requireRole(['admin']), async (req, res) =
 
         res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
     } catch (err) {
-        console.error("Error loading admin assets:", err);
-        res.status(500).send("Error loading admin assets");
+        console.error('Error loading admin dashboard:', err);
+        res.status(500).send('Error loading dashboard');
     }
 });
 
+/**
+ * GET /superadmin/assets
+ * Renders the dashboard page containing overview stats of all active assets for super_admins.
+ */
 app.get('/superadmin/assets', requireAuth, requireRole(['super_admin']), async (req, res) => {
     try {
         const stats = {};
@@ -761,8 +801,8 @@ app.get('/superadmin/assets', requireAuth, requireRole(['super_admin']), async (
 
         res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
     } catch (err) {
-        console.error("Error loading superadmin assets:", err);
-        res.status(500).send("Error loading superadmin assets");
+        console.error('Error loading superadmin dashboard:', err);
+        res.status(500).send('Error loading dashboard');
     }
 });
 
@@ -1560,23 +1600,25 @@ app.post('/assets', requireAuth, async (req, res) => {
 
         const id = uuidv4();
         
-        await run(
-            `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
-            sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-            system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-            network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?)`,
-            [id, asset_tag, brand, model, serial_number, category,
-             purchase_date || null, warranty_date || null,
-             parseFloat(purchase_cost) || 0, department, location, final_status,
-             sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-             system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-             network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue]
-        );
-        await run(
-            `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-            [uuidv4(), id, 'Added', `Asset ${asset_tag} added to inventory.`, req.user.id]
-        );
+        await transaction(async (tx) => {
+            await tx.run(
+                `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
+                sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?)`,
+                [id, asset_tag, brand, model, serial_number, category,
+                 purchase_date || null, warranty_date || null,
+                 parseFloat(purchase_cost) || 0, department, location, final_status,
+                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue]
+            );
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), id, 'Added', `Asset ${asset_tag} added to inventory.`, req.user.id]
+            );
+        });
         res.redirect('/inventory');
     } catch (err) {
         console.error('Create asset error:', err.message);
@@ -1635,24 +1677,26 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
     });
 
     try {
-        await run(
-            `UPDATE assets SET brand=?, model=?, serial_number=?, category=?, department=?, location=?,
-             purchase_date=?, warranty_date=?, purchase_cost=?, status=?, hasWarranty=?, warrantyExpiryDate=?,
-             sl_no=?, monitor_make=?, monitor_serial_no=?, asset_owner_pl_no=?, asset_usage_status=?, in_warranty_status=?,
-             system_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
-             network_type=?, drona_domain=?, os_version=?, antivirus_status=?, usb_status=?, admin_privilege=?
-             WHERE id=?`,
-            [brand, model, serial_number, category, department, location,
-             purchase_date || null, warranty_date || null, parseFloat(purchase_cost) || 0, status, hasWarrantyValue, warrantyExpiryValue,
-             sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-             system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-             network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
-             req.params.id]
-        );
-        await run(
-            `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
-            [uuidv4(), req.params.id, 'Updated', `Asset details updated by ${req.user.username}.`, req.user.id]
-        );
+        await transaction(async (tx) => {
+            await tx.run(
+                `UPDATE assets SET brand=?, model=?, serial_number=?, category=?, department=?, location=?,
+                 purchase_date=?, warranty_date=?, purchase_cost=?, status=?, hasWarranty=?, warrantyExpiryDate=?,
+                 sl_no=?, monitor_make=?, monitor_serial_no=?, asset_owner_pl_no=?, asset_usage_status=?, in_warranty_status=?,
+                 system_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
+                 network_type=?, drona_domain=?, os_version=?, antivirus_status=?, usb_status=?, admin_privilege=?
+                 WHERE id=?`,
+                [brand, model, serial_number, category, department, location,
+                 purchase_date || null, warranty_date || null, parseFloat(purchase_cost) || 0, status, hasWarrantyValue, warrantyExpiryValue,
+                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
+                 req.params.id]
+            );
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Updated', `Asset details updated by ${req.user.username}.`, req.user.id]
+            );
+        });
         res.redirect(`/assets/${req.params.id}`);
     } catch (err) {
         const asset = await get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
@@ -1827,11 +1871,13 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             throw new Error('DEFAULT_USER_PASSWORD environment variable must be set in production/non-dev mode.');
         }
         const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-        await run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
-        
-        const emp_id = uuidv4();
-        await run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-                  [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+        await transaction(async (tx) => {
+            await tx.run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
+            
+            const emp_id = uuidv4();
+            await tx.run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+                      [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+        });
                   
         res.redirect('/employees');
     } catch (err) {
@@ -1991,15 +2037,17 @@ app.post('/requests', requireAuth, async (req, res) => {
         const fullJustification = `[Priority: ${priority}] ${justification}`;
         
         const reqId = uuidv4();
-        await run(
-            `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, ?, ?, ?, 'pending')`,
-            [reqId, req.employee.id, 'Asset Request', category, fullJustification]
-        );
-        
-        await run(
-            `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, ?, 'pending')`,
-            [uuidv4(), reqId, 'Asset Request']
-        );
+        await transaction(async (tx) => {
+            await tx.run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Asset Request', category, fullJustification]
+            );
+            
+            await tx.run(
+                `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'Asset Request']
+            );
+        });
         
         return res.render('add-asset.html', { success: 'Asset request submitted successfully.' });
     } catch (err) {
