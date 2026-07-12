@@ -552,6 +552,136 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
     }
 });
 
+app.get('/portal/services/admin-privilege', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('admin-privilege-form.html', { employee });
+    } catch (err) {
+        console.error('Error rendering admin privilege form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/printer-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('printer-connection.html', { employee });
+    } catch (err) {
+        console.error('Error rendering printer connection form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/internet-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('internet-connection.html', { employee });
+    } catch (err) {
+        console.error('Error rendering internet connection form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/lan-domain-user', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('lan-domain-user.html', { employee });
+    } catch (err) {
+        console.error('Error rendering LAN Domain User form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/new-lan-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('new-lan-connection.html', { employee });
+    } catch (err) {
+        console.error('Error rendering new LAN connection form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/share-folder-access', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('share-folder-access.html', { employee });
+    } catch (err) {
+        console.error('Error rendering share folder access form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/drona-password-reset', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('drona-password-reset.html', { employee });
+    } catch (err) {
+        console.error('Error rendering DRONA password reset form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/usb-cd-dvd-access', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('usb-cd-dvd-access.html', { employee });
+    } catch (err) {
+        console.error('Error rendering USB/CD/DVD access form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/change-pc-room-building', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('change-pc-room-building.html', { employee });
+    } catch (err) {
+        console.error('Error rendering Change of PC/Room/Building form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/cog-user-account-creation', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('cog-user-account-creation.html', { employee });
+    } catch (err) {
+        console.error('Error rendering COG user account creation form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
 // ============================================================
 // Dashboard
 // ============================================================
