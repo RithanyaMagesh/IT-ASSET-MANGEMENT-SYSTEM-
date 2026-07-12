@@ -739,7 +739,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </td>
               </tr>
               {% else %}
-              <tr><td colspan="6" style="text-align: center; color: var(--text-secondary); padding: 32px;">No pending imports found</td></tr>
+              <tr><td colspan="9" style="text-align: center; color: var(--text-secondary); padding: 32px;">No pending imports found</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -756,6 +756,42 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
   <script>
     lucide.createIcons();
+
+    // Listen to global SSE db_updated event to soft refresh pending imports
+    document.addEventListener('db_updated', () => {
+        fetch(window.location.href)
+            .then(res => res.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // Update total count / subtitle if present
+                const newSubtitle = doc.querySelector('.page-subtitle');
+                const oldSubtitle = document.querySelector('.page-subtitle');
+                if (newSubtitle && oldSubtitle) {
+                    oldSubtitle.innerHTML = newSubtitle.innerHTML;
+                }
+
+                // Update table body
+                const newTbody = doc.querySelector('tbody');
+                const oldTbody = document.querySelector('tbody');
+                if (newTbody && oldTbody) {
+                    oldTbody.innerHTML = newTbody.innerHTML;
+                }
+
+                // Update pagination info if present
+                const newPagInfo = doc.querySelector('.pagination-info');
+                const oldPagInfo = document.querySelector('.pagination-info');
+                if (newPagInfo && oldPagInfo) {
+                    oldPagInfo.innerHTML = newPagInfo.innerHTML;
+                }
+
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            })
+            .catch(err => console.error('Error soft refreshing pending-imports:', err));
+    });
   </script>
 
 <script>
