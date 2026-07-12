@@ -782,30 +782,42 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
   <script>
     lucide.createIcons();
-    {% if user.role == 'employee' %}
+
+    // Listen to global SSE db_updated event to soft refresh live requests
     document.addEventListener('db_updated', () => {
-      fetch('/employee/asset-requests/status')
-        .then(res => res.json())
-        .then(data => {
-          data.forEach(req => {
-            const el = document.getElementById('req-status-' + req.id);
-            if (el) {
-              if (req.status === 'approved') {
-                let html = '<span class="badge badge-active">Approved</span>';
-                if (req.fulfilled_asset_tag) {
-                  html += `<div style="margin-top: 4px; font-size: 11px; font-family: var(--font-data); color: var(--accent-ice);">${req.fulfilled_asset_tag}</div>`;
+        fetch(window.location.href)
+            .then(res => res.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                
+                // Update total count / subtitle if present
+                const newSubtitle = doc.querySelector('.page-subtitle');
+                const oldSubtitle = document.querySelector('.page-subtitle');
+                if (newSubtitle && oldSubtitle) {
+                    oldSubtitle.innerHTML = newSubtitle.innerHTML;
                 }
-                el.innerHTML = html;
-              }
-              else if (req.status === 'pending') el.innerHTML = '<span class="badge badge-warn">Pending</span>';
-              else if (req.status === 'rejected') el.innerHTML = '<span class="badge badge-critical">Rejected</span>';
-              else el.innerHTML = '<span class="badge badge-neutral">' + req.status + '</span>';
-            }
-          });
-        })
-        .catch(err => console.error('Error fetching statuses:', err));
+
+                // Update table body
+                const newTbody = doc.querySelector('tbody');
+                const oldTbody = document.querySelector('tbody');
+                if (newTbody && oldTbody) {
+                    oldTbody.innerHTML = newTbody.innerHTML;
+                }
+
+                // Update pagination info
+                const newPagInfo = doc.querySelector('.pagination-info');
+                const oldPagInfo = document.querySelector('.pagination-info');
+                if (newPagInfo && oldPagInfo) {
+                    oldPagInfo.innerHTML = newPagInfo.innerHTML;
+                }
+
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            })
+            .catch(err => console.error('Error soft refreshing requests:', err));
     });
-    {% endif %}
   </script>
 
 <script>

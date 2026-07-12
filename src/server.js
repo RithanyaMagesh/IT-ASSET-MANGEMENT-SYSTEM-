@@ -1103,7 +1103,7 @@ app.get('/inventory/export', requireAuth, async (req, res) => {
  * GET /assets/import-template
  * Generates and downloads a standardized blank Excel template for bulk asset importing.
  */
-app.get('/assets/import-template', requireAuth, requireAdmin, (req, res) => {
+app.get('/assets/import-template', requireAuth, (req, res) => {
     const ws_data = [
         ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'system_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
     ];
@@ -1121,7 +1121,7 @@ app.get('/assets/import-template', requireAuth, requireAdmin, (req, res) => {
  * Processes uploaded Excel worksheets. Performs data validation on tags/serial numbers, 
  * maps owners via emails, and stages records into a 'pending' state inside a transaction block.
  */
-app.post('/assets/import', requireAuth, requireAdmin, upload.single('excel_file'), async (req, res) => {
+app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req, res) => {
     if (!req.file || path.extname(req.file.originalname).toLowerCase() !== '.xlsx') {
         return res.render('assets-new.html', { error: 'Please upload a valid Excel (.xlsx) file.', values: {}, req, importSummary: null });
     }
@@ -1193,47 +1193,56 @@ app.post('/assets/import', requireAuth, requireAdmin, upload.single('excel_file'
                     throw new Error(`Serial number ${serial_number} already exists`);
                 }
 
-                // Resolve owner relation via normalized key columns
-                const normRow = {};
-                for (const k of Object.keys(row)) {
-                    const normKey = k.toLowerCase().replace(/[\s_-]+/g, '');
-                    normRow[normKey] = row[k];
-                }
-
                 let current_owner_id = null;
-                const rawId = normRow.employeeid || normRow.assetownerplno || normRow.plno;
-                const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
-                const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
+                const source_type = req.user.role === 'employee' ? 'excel_import_employee' : 'excel_import';
+                const justification = req.user.role === 'employee' 
+                    ? `Imported from Excel by employee: ${asset_tag}` 
+                    : `Imported from Excel: ${asset_tag}`;
 
-                if (rawId) {
-                    const idStr = String(rawId).trim();
-                    const emp = await tx.get(`SELECT id FROM employees WHERE id = ?`, [idStr]);
-                    if (emp) current_owner_id = emp.id;
-                }
+                if (req.user.role === 'employee') {
+                    current_owner_id = req.employee.id;
+                } else {
+                    // Resolve owner relation via normalized key columns
+                    const normRow = {};
+                    for (const k of Object.keys(row)) {
+                        const normKey = k.toLowerCase().replace(/[\s_-]+/g, '');
+                        normRow[normKey] = row[k];
+                    }
 
-                if (!current_owner_id && rawEmail) {
-                    const emailStr = String(rawEmail).trim();
-                    const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [emailStr]);
-                    if (emp) current_owner_id = emp.id;
-                }
+                    const rawId = normRow.employeeid || normRow.assetownerplno || normRow.plno;
+                    const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
+                    const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
 
-                if (!current_owner_id && rawName) {
-                    const nameStr = String(rawName).trim();
-                    if (nameStr.includes('@')) {
-                        const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [nameStr]);
+                    if (rawId) {
+                        const idStr = String(rawId).trim();
+                        const emp = await tx.get(`SELECT id FROM employees WHERE id = ?`, [idStr]);
                         if (emp) current_owner_id = emp.id;
                     }
-                    if (!current_owner_id) {
-                        let emp = await tx.get(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
-                        if (!emp) {
-                            emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
+
+                    if (!current_owner_id && rawEmail) {
+                        const emailStr = String(rawEmail).trim();
+                        const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [emailStr]);
+                        if (emp) current_owner_id = emp.id;
+                    }
+
+                    if (!current_owner_id && rawName) {
+                        const nameStr = String(rawName).trim();
+                        if (nameStr.includes('@')) {
+                            const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [nameStr]);
+                            if (emp) current_owner_id = emp.id;
                         }
-                        if (emp) current_owner_id = emp.id;
+                        if (!current_owner_id) {
+                            let emp = await tx.get(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
+                            if (!emp) {
+                                emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
+                            }
+                            if (emp) current_owner_id = emp.id;
+                        }
                     }
-                }
 
-                if (!current_owner_id) {
-                    skippedReasons.push(`Row ${rowNum} Warning: Owner not resolved for asset ${asset_tag}. Staged as NULL owner.`);
+                    if (!current_owner_id) {
+                        skippedReasons.push(`Row ${rowNum} Warning: Owner not resolved for asset ${asset_tag}. Staged as NULL owner.`);
+                    }
                 }
 
                 const id = uuidv4();
@@ -1256,7 +1265,7 @@ app.post('/assets/import', requireAuth, requireAdmin, upload.single('excel_file'
                      parseFloat(purchase_cost) || 0, department || 'Unknown', location || 'Unknown', 'pending',
                      sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
                      system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-                     network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue, 'excel_import', req.user.id]
+                     network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue, source_type, req.user.id]
                 );
 
                 if (current_owner_id) {
@@ -1264,7 +1273,7 @@ app.post('/assets/import', requireAuth, requireAdmin, upload.single('excel_file'
                     await tx.run(
                         `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id)
                          VALUES (?, ?, 'Excel Import', ?, ?, 'pending', ?)`,
-                        [reqId, current_owner_id, category || 'Other', `Imported from Excel: ${asset_tag}`, id]
+                        [reqId, current_owner_id, category || 'Other', justification, id]
                     );
                     await tx.run(
                         `INSERT INTO approvals (id, request_id, request_type, status)
@@ -1283,6 +1292,10 @@ app.post('/assets/import', requireAuth, requireAdmin, upload.single('excel_file'
             skippedCount++;
             skippedReasons.push(`Row ${rowNum}: ${err.message}`);
         }
+    }
+
+    if (req.headers.referer && req.headers.referer.includes('/portal')) {
+        return res.redirect(`/portal?success=${encodeURIComponent(`Imported ${importedCount} assets. Skipped ${skippedCount}.`)}`);
     }
 
     res.render('assets-new.html', { 

@@ -290,6 +290,22 @@
         </div>
       </a>
 
+      <!-- Bulk Import Assets -->
+      <a href="#" onclick="openModal('import-modal')" class="glass-card rounded-2xl p-8 flex flex-col justify-between group hover:border-orange-accent transition-all duration-300">
+        <div>
+          <div class="bg-white/5 h-12 w-12 rounded-lg flex items-center justify-center mb-6">
+            <span class="material-symbols-outlined orange-accent">upload_file</span>
+          </div>
+          <h2 class="text-2xl font-bold mb-3">Bulk Import</h2>
+          <p class="text-gray-400 leading-relaxed">Import multiple assets at once using an Excel template.</p>
+        </div>
+        <div class="mt-12 pt-6 border-t border-white/10 flex justify-between items-center">
+          <span class="text-xs uppercase tracking-widest text-gray-500 font-medium">Add Assets</span>
+          <div class="flex items-center gap-2 text-sm font-bold orange-accent group-hover:scale-105 transition-transform">
+            Upload Excel <span class="material-symbols-outlined text-sm">cloud_upload</span>
+          </div>
+        </div>
+      </a>
       
     </div>
 
@@ -423,6 +439,29 @@
     </div>
   </div>
 
+  <!-- Import Modal -->
+  <div id="import-modal" class="modal-overlay">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeModal('import-modal')">&times;</button>
+      <h2 class="modal-title">Bulk Import Assets</h2>
+      
+      <div class="mb-6 p-4 rounded-lg bg-orange-500/10 border border-orange-500/20 text-orange-200 text-sm">
+        <p class="mb-2">Download the standard template, fill it out, and upload it here.</p>
+        <a href="/assets/import-template" class="inline-flex items-center gap-2 text-white font-medium hover:text-orange-400 transition-colors">
+          <span class="material-symbols-outlined text-sm">download</span> Download Template
+        </a>
+      </div>
+
+      <form action="/assets/import" method="POST" enctype="multipart/form-data">
+        <div class="form-group">
+          <label>Upload Excel File (.xlsx)</label>
+          <input type="file" name="excel_file" accept=".xlsx" required style="width: 100%; background: var(--bg-void); border: 1px solid var(--border); color: var(--text-primary); padding: 12px 16px; border-radius: 8px;">
+        </div>
+        <button type="submit" class="btn-submit mt-4">Upload and Import</button>
+      </form>
+    </div>
+  </div>
+
   <script>
     // Clock
     function updateClock() {
@@ -487,6 +526,20 @@
       toast.classList.add('show');
       setTimeout(() => toast.classList.remove('show'), 3000);
     }
+
+    // Check for success or error query params on load
+    window.onload = () => {
+      const params = new URLSearchParams(window.location.search);
+      const success = params.get('success');
+      const error = params.get('error');
+      if (success) {
+        showToast(success);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (error) {
+        alert(error);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    };
   </script>
 
   
