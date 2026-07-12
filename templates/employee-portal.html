@@ -389,25 +389,34 @@
     <div class="modal-content">
       <button class="modal-close" onclick="closeModal('service-modal')">&times;</button>
       <h2 class="modal-title">Request a Service</h2>
-      <form id="service-form" onsubmit="submitAjax(event, '/portal/request-service')">
+      <form id="service-form">
         <div class="form-group">
           <label>Service Category</label>
-          <select name="category" required>
-            <option value="Hardware">Hardware Servicing</option>
-            <option value="Software">Software Installation</option>
-            <option value="Network">Network / Connectivity</option>
-            <option value="Accounts">Account Access / Roles</option>
+          <select name="category" required onchange="
+            if(this.value === 'Administrator Privilege') { window.location.href = '/portal/services/admin-privilege'; }
+            else if(this.value === 'Printer Connection') { window.location.href = '/portal/services/printer-connection'; }
+            else if(this.value === 'Internet Connection') { window.location.href = '/portal/services/internet-connection'; }
+            else if(this.value === 'LAN Domain User') { window.location.href = '/portal/services/lan-domain-user'; }
+            else if(this.value === 'New LAN Connection') { window.location.href = '/portal/services/new-lan-connection'; }
+            else if(this.value === 'Share Folder Access') { window.location.href = '/portal/services/share-folder-access'; }
+            else if(this.value === 'DRONA Password Reset') { window.location.href = '/portal/services/drona-password-reset'; }
+            else if(this.value === 'USB/CD/DVD Access') { window.location.href = '/portal/services/usb-cd-dvd-access'; }
+            else if(this.value === 'Change PC/Room/Building') { window.location.href = '/portal/services/change-pc-room-building'; }
+            else if(this.value === 'COG User-Account Creation') { window.location.href = '/portal/services/cog-user-account-creation'; }
+          ">
+            <option value="">-- Choose Service --</option>
+            <option value="Administrator Privilege">Administrator Privilege</option>
+            <option value="Printer Connection">Printer Connection</option>
+            <option value="Internet Connection">Internet Connection</option>
+            <option value="LAN Domain User">LAN Domain User</option>
+            <option value="New LAN Connection">New LAN Connection</option>
+            <option value="Share Folder Access">Share Folder Access</option>
+            <option value="DRONA Password Reset">DRONA Password Reset</option>
+            <option value="USB/CD/DVD Access">USB/CD/DVD Access</option>
+            <option value="Change PC/Room/Building">Change PC/Room/Building</option>
+            <option value="COG User-Account Creation">COG User-Account Creation</option>
           </select>
         </div>
-        <div class="form-group">
-          <label>Service Sub-Type</label>
-          <input type="text" name="service_type" required placeholder="e.g. Adobe Suite License">
-        </div>
-        <div class="form-group">
-          <label>Details</label>
-          <textarea name="details" rows="3" required placeholder="Provide reasons or details..."></textarea>
-        </div>
-        <button type="submit" class="btn-submit">Submit Request</button>
       </form>
     </div>
   </div>

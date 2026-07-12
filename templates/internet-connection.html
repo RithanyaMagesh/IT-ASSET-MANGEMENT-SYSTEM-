@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Form for New Internet Connection - D-Sampada</title>
+  <link rel="stylesheet" href="/static/css/admin-privilege-form.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+</head>
+<body>
+
+  <div class="document-sheet">
+    <!-- Perforated top edge -->
+    <div class="perforated-strip"></div>
+    
+    <div class="document-body">
+      <!-- Main Form Request -->
+      <form id="internet-connection-form">
+        
+        <!-- Letterhead section -->
+        <div class="letterhead">
+          <div class="letterhead-left">
+            <div class="title-block">
+              <h1>Form for New Internet Connection</h1>
+            </div>
+          </div>
+          <div class="ref-box">
+            <span class="ref-label">FORM REF</span>
+            <span class="ref-value">IC-01</span>
+          </div>
+        </div>
+        
+        <!-- Double Rule Divider -->
+        <div class="double-rule"></div>
+
+        <!-- Section I: User Details -->
+        <div class="form-section" id="section-user-details">
+          <h2 class="section-title">I. User Details</h2>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="user-name">Name</label>
+              <input type="text" id="user-name" name="name" class="form-input" value="{{ employee.name }}" readonly required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="user-designation">Designation</label>
+              <input type="text" id="user-designation" name="designation" class="form-input" value="{{ employee.designation or '' }}" placeholder="Enter designation" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="employee-id">Employee ID</label>
+              <input type="text" id="employee-id" name="employee_id" class="form-input monospace-field" value="{{ employee.id }}" readonly required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="contact-no">Contact No.</label>
+              <input type="tel" id="contact-no" name="contact_no" class="form-input" pattern="[0-9]{10}" placeholder="10-digit contact number" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="user-group">Group</label>
+              <input type="text" id="user-group" name="group" class="form-input" placeholder="e.g. Internet Access Group" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="user-division">Division</label>
+              <input type="text" id="user-division" name="division" class="form-input" value="{{ employee.department }}" placeholder="Enter division" required>
+            </div>
+            <div class="form-group full-width">
+              <label class="form-label" for="request-purpose">Purpose</label>
+              <textarea id="request-purpose" name="purpose" class="form-input" placeholder="Please explain the purpose for requesting this internet connection..." required></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section II: System Details -->
+        <div class="form-section" id="section-system-details">
+          <h2 class="section-title">II. System Details</h2>
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="system-building">Building</label>
+              <input type="text" id="system-building" name="building" class="form-input" placeholder="e.g. Main Admin Block" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="system-room">Room No.</label>
+              <input type="text" id="system-room" name="room_no" class="form-input" placeholder="e.g. 402" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="system-serial">System Serial No.</label>
+              <input type="text" id="system-serial" name="system_serial" class="form-input monospace-field" placeholder="Enter system serial" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="monitor-serial">Monitor Serial No.</label>
+              <input type="text" id="monitor-serial" name="monitor_serial" class="form-input monospace-field" placeholder="Enter monitor serial" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="system-ip">IP Address</label>
+              <input type="text" id="system-ip" name="ip_address" class="form-input monospace-field" pattern="^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$" placeholder="0.0.0.0" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="system-mac">MAC Address</label>
+              <input type="text" id="system-mac" name="mac_address" class="form-input monospace-field" pattern="^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$" placeholder="00:00:00:00:00:00" required>
+            </div>
+          </div>
+        </div>
+
+
+
+        <!-- Action Buttons -->
+        <div class="actions-container" id="section-actions">
+          <a href="/portal" class="back-link">
+            <span class="material-symbols-outlined" style="font-size: 16px;">arrow_back</span> Back to Portal
+          </a>
+          <div class="action-buttons">
+            <button type="reset" class="btn-reset">RESET</button>
+            <button type="submit" class="btn-submit">SUBMIT REQUEST</button>
+          </div>
+        </div>
+
+      </form>
+
+      <!-- Inline success confirmation card -->
+      <div id="confirmation-card" class="confirmation-container">
+        <span class="material-symbols-outlined confirmation-icon">check_circle</span>
+        <h3 class="confirmation-title">Request Submitted Successfully</h3>
+        <p class="confirmation-text">
+          Your request for New Internet Connection (FORM IC-01) has been logged in the system. <br>
+          A pending approval request has been generated.
+        </p>
+        <a href="/portal" class="btn-submit" style="display: inline-block; text-decoration: none; margin-top: 8px;">RETURN TO PORTAL</a>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById('internet-connection-form');
+    const confirmCard = document.getElementById('confirmation-card');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      // Collect form data
+      const formDataObj = {};
+      const fields = [
+        'name', 'designation', 'employee_id', 'contact_no', 
+        'group', 'division', 'purpose', 'building', 'room_no', 
+        'system_serial', 'monitor_serial', 'ip_address', 'mac_address'
+      ];
+      
+      fields.forEach(field => {
+        const el = form.elements[field];
+        if (el) {
+          formDataObj[field] = el.value;
+        }
+      });
+
+      const payload = {
+        service_type: 'Form for New Internet Connection (IC-01)',
+        category: 'Network',
+        details: JSON.stringify(formDataObj)
+      };
+
+      try {
+        const res = await fetch('/portal/request-service', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        
+        const json = await res.json();
+        
+        if (json.success) {
+          // Hide all sections of the form
+          document.getElementById('section-user-details').style.display = 'none';
+          document.getElementById('section-system-details').style.display = 'none';
+          document.getElementById('section-actions').style.display = 'none';
+          form.querySelector('.letterhead').style.opacity = '0.5';
+          form.querySelector('.double-rule').style.opacity = '0.5';
+          
+          // Show confirmation card
+          confirmCard.style.display = 'block';
+        } else {
+          alert(json.error || 'Submission failed. Please try again.');
+        }
+      } catch (err) {
+        console.error('Error submitting internet service request:', err);
+        alert('An error occurred while submitting the request. Please check your network connection.');
+      }
+    });
+  </script>
+</body>
+</html>
