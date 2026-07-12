@@ -1103,7 +1103,7 @@ app.get('/inventory/export', requireAuth, async (req, res) => {
  * GET /assets/import-template
  * Generates and downloads a standardized blank Excel template for bulk asset importing.
  */
-app.get('/assets/import-template', requireAuth, (req, res) => {
+app.get('/assets/import-template', requireAuth, requireAdmin, (req, res) => {
     const ws_data = [
         ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'system_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
     ];
@@ -1121,14 +1121,14 @@ app.get('/assets/import-template', requireAuth, (req, res) => {
  * Processes uploaded Excel worksheets. Performs data validation on tags/serial numbers, 
  * maps owners via emails, and stages records into a 'pending' state inside a transaction block.
  */
-app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req, res) => {
+app.post('/assets/import', requireAuth, requireAdmin, upload.single('excel_file'), async (req, res) => {
     if (!req.file || path.extname(req.file.originalname).toLowerCase() !== '.xlsx') {
         return res.render('assets-new.html', { error: 'Please upload a valid Excel (.xlsx) file.', values: {}, req, importSummary: null });
     }
 
     let rows = [];
     try {
-        const wb = xlsx.read(req.file.buffer, { type: 'buffer' });
+        const wb = xlsx.read(req.file.buffer, { type: 'buffer', cellDates: true });
         const ws = wb.Sheets[wb.SheetNames[0]];
         rows = xlsx.utils.sheet_to_json(ws);
         if (rows.length > 5000) {
@@ -1142,48 +1142,55 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
     let skippedCount = 0;
     let skippedReasons = [];
 
-    try {
-        await transaction(async (tx) => {
-            for (let i = 0; i < rows.length; i++) {
-                const row = rows[i];
-                const rowNum = i + 2; // 1 for header, 1 for 0-index
+    const formatDate = (dateVal) => {
+        if (dateVal instanceof Date && !isNaN(dateVal)) {
+            return dateVal.toISOString().split('T')[0];
+        }
+        return dateVal || null;
+    };
 
-                let { 
-                    asset_tag, brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
-                    sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-                    system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
-                    network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, owner_email
-                } = row;
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNum = i + 2; // 1 for header, 1 for 0-index
 
-                asset_tag = asset_tag ? String(asset_tag).trim() : '';
-                serial_number = serial_number ? String(serial_number).trim() : '';
+        let { 
+            asset_tag, brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
+            sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+            system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+            network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, owner_email
+        } = row;
 
-                // Enforce mandatory identifiers
-                if (!asset_tag) {
-                    skippedCount++;
-                    skippedReasons.push(`Row ${rowNum}: Missing asset_tag`);
-                    continue;
-                }
+        asset_tag = asset_tag ? String(asset_tag).trim() : '';
+        serial_number = serial_number ? String(serial_number).trim() : '';
 
-                if (!serial_number) {
-                    skippedCount++;
-                    skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (serial_number)`);
-                    continue;
-                }
+        // Format dates correctly from Excel serials/JS Dates
+        purchase_date = formatDate(purchase_date);
+        warranty_date = formatDate(warranty_date);
 
+        // Enforce mandatory identifiers
+        if (!asset_tag) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: Missing asset_tag`);
+            continue;
+        }
+
+        if (!serial_number) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (serial_number)`);
+            continue;
+        }
+
+        try {
+            await transaction(async (tx) => {
                 // Check for duplicate asset tags or serial numbers
                 const existingTag = await tx.get(`SELECT id FROM assets WHERE asset_tag = ?`, [asset_tag]);
                 if (existingTag) {
-                    skippedCount++;
-                    skippedReasons.push(`Row ${rowNum}: Asset tag ${asset_tag} already exists`);
-                    continue;
+                    throw new Error(`Asset tag ${asset_tag} already exists`);
                 }
 
                 const existingSerial = await tx.get(`SELECT id FROM assets WHERE serial_number = ?`, [serial_number]);
                 if (existingSerial) {
-                    skippedCount++;
-                    skippedReasons.push(`Row ${rowNum}: Serial number ${serial_number} already exists`);
-                    continue;
+                    throw new Error(`Serial number ${serial_number} already exists`);
                 }
 
                 // Resolve owner relation via normalized key columns
@@ -1194,7 +1201,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                 }
 
                 let current_owner_id = null;
-                const rawId = normRow.employeeid;
+                const rawId = normRow.employeeid || normRow.assetownerplno || normRow.plno;
                 const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
                 const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
 
@@ -1206,20 +1213,20 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
 
                 if (!current_owner_id && rawEmail) {
                     const emailStr = String(rawEmail).trim();
-                    const emp = await tx.get(`SELECT id FROM employees WHERE email = ?`, [emailStr]);
+                    const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [emailStr]);
                     if (emp) current_owner_id = emp.id;
                 }
 
                 if (!current_owner_id && rawName) {
                     const nameStr = String(rawName).trim();
                     if (nameStr.includes('@')) {
-                        const emp = await tx.get(`SELECT id FROM employees WHERE email = ?`, [nameStr]);
+                        const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [nameStr]);
                         if (emp) current_owner_id = emp.id;
                     }
                     if (!current_owner_id) {
-                        let emp = await tx.get(`SELECT id FROM employees WHERE name = ?`, [nameStr]);
+                        let emp = await tx.get(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
                         if (!emp) {
-                            emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE u.username = ?`, [nameStr]);
+                            emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
                         }
                         if (emp) current_owner_id = emp.id;
                     }
@@ -1270,12 +1277,12 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                     `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
                     [uuidv4(), id, 'Imported', `Asset ${asset_tag} imported from Excel.`, req.user.id]
                 );
-
-                importedCount++;
-            }
-        });
-    } catch (err) {
-        return res.render('assets-new.html', { error: 'Database error during import: ' + err.message, values: {}, req, importSummary: null });
+            });
+            importedCount++;
+        } catch (err) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: ${err.message}`);
+        }
     }
 
     res.render('assets-new.html', { 
@@ -2163,6 +2170,30 @@ app.post('/requests/:id/approve', requireAuth, async (req, res) => {
             }
             if (requestRow.status !== 'pending') return;
 
+            if (requestRow.request_type === 'Excel Import') {
+                await tx.run(
+                    `UPDATE requests SET status='approved', decided_by=?, decision_date=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`,
+                    [req.user.id, req.params.id]
+                );
+                await tx.run(
+                    `UPDATE approvals
+                     SET status='approved', decided_by=?, decided_date=CURRENT_TIMESTAMP
+                     WHERE request_id = ?`,
+                    [req.user.id, req.params.id]
+                );
+                if (requestRow.fulfilled_asset_id) {
+                    await tx.run(
+                        `UPDATE assets SET status = 'assigned' WHERE id = ? AND status = 'pending'`,
+                        [requestRow.fulfilled_asset_id]
+                    );
+                    await tx.run(
+                        `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                        [uuidv4(), requestRow.fulfilled_asset_id, 'Import Approved', 'Excel import was approved by admin via requests portal', req.user.id]
+                    );
+                }
+                return;
+            }
+
             if (requestRow.request_type !== 'Asset Request') {
                 // For non-asset requests (Service Request, Form Submission), just approve them directly
                 await tx.run(
@@ -2306,6 +2337,9 @@ app.post('/requests/:id/reject', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') return res.status(403).send('Forbidden');
     try {
         await transaction(async (tx) => {
+            const requestRow = await tx.get(`SELECT * FROM requests WHERE id = ?`, [req.params.id]);
+            if (!requestRow) return;
+
             const result = await tx.run(
                 `UPDATE requests SET status='rejected', decided_by=?, decision_date=CURRENT_TIMESTAMP WHERE id=? AND status='pending'`,
                 [req.user.id, req.params.id]
@@ -2317,6 +2351,18 @@ app.post('/requests/:id/reject', requireAuth, async (req, res) => {
                  WHERE request_id = ?`,
                 [req.user.id, req.params.id]
             );
+
+            if (requestRow.request_type === 'Excel Import' && requestRow.fulfilled_asset_id) {
+                const asset = await tx.get(`SELECT * FROM assets WHERE id = ? AND status = 'pending'`, [requestRow.fulfilled_asset_id]);
+                if (asset) {
+                    await tx.run(
+                        ASSET_ARCHIVE_INSERT_SQL,
+                        buildAssetArchiveValues({ ...asset, source_type: asset.source_type || 'excel_import' }, req.user.id, 'Import Rejected by Admin via requests portal')
+                    );
+                    await tx.run(`DELETE FROM asset_history WHERE asset_id = ?`, [asset.id]);
+                    await tx.run(`DELETE FROM assets WHERE id = ?`, [asset.id]);
+                }
+            }
         });
         res.redirect('/requests');
     } catch (err) {
