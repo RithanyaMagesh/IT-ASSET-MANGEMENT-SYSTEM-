@@ -1799,7 +1799,7 @@ app.get('/assets/:id', requireAuth, async (req, res) => {
          WHERE h.asset_id = ? ORDER BY h.date DESC`,
         [req.params.id]
     );
-    res.render('asset-detail.html', { asset, history });
+    res.render('asset-detail.html', { asset, history, user: req.user });
 });
 
 // Edit Asset form
@@ -1902,6 +1902,29 @@ app.post('/api/assets/:id/archive', requireAuth, async (req, res) => {
         res.redirect('/inventory');
     } catch (err) {
         res.status(err.statusCode || 500).send(err.statusCode ? err.message : 'Error archiving asset');
+    }
+});
+
+// Mark as Lost/Stolen
+app.post('/api/assets/:id/lost-stolen', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+            if (!asset) {
+                const err = new Error('Not found');
+                err.statusCode = 404;
+                throw err;
+            }
+            await tx.run(`UPDATE assets SET status = 'lost' WHERE id = ?`, [req.params.id]);
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Status Change', 'Asset marked as Lost/Stolen', req.user.id]
+            );
+        });
+        res.redirect(`/assets/${req.params.id}`);
+    } catch (err) {
+        res.status(err.statusCode || 500).send(err.statusCode ? err.message : 'Error marking asset as lost/stolen');
     }
 });
 // ============================================================
@@ -2538,7 +2561,7 @@ app.get('/transfers', requireAuth, async (req, res) => {
     const transfers = await query(sql, params);
     const employees = await query(`SELECT id, name, department FROM employees WHERE status='active' ORDER BY name`);
     const assets = await query(`SELECT id, asset_tag, brand, model FROM assets WHERE status='assigned' ORDER BY asset_tag`);
-    res.render('transfers.html', { transfers, employees, assets, statusFilter: statusFilter || '', user: req.user });
+    res.render('transfers.html', { transfers, employees, assets, statusFilter: statusFilter || '', user: req.user, selected_asset_id: req.query.asset_id });
 });
 
 app.post('/transfers', requireAuth, async (req, res) => {
@@ -2699,7 +2722,8 @@ app.get('/transfer-request', requireAuth, async (req, res) => {
         my_assets,
         all_employees,
         success: req.query.success,
-        error: req.query.error
+        error: req.query.error,
+        selected_asset_id: req.query.asset_id
     });
 });
 

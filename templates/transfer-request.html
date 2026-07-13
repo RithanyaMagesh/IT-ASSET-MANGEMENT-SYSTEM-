@@ -323,9 +323,9 @@
                 <div>
                   <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Select Asset *</label>
                   <select name="asset_id" required style="width:100%; background:rgba(13, 18, 32, 0.6); border:1px solid var(--border); color:var(--text-primary); padding:12px 16px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none; transition: all 0.2s ease;">
-                    <option value="" disabled selected>-- Choose an asset --</option>
+                    <option value="" disabled {% if not selected_asset_id %}selected{% endif %}>-- Choose an asset --</option>
                     {% for asset in my_assets %}
-                    <option value="{{ asset.id }}">{{ asset.asset_tag }} &mdash; {{ asset.brand }} {{ asset.model }}</option>
+                    <option value="{{ asset.id }}" {% if selected_asset_id == asset.id %}selected{% endif %}>{{ asset.asset_tag }} &mdash; {{ asset.brand }} {{ asset.model }}</option>
                     {% endfor %}
                   </select>
                 </div>
