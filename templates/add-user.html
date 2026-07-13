@@ -670,6 +670,20 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       padding-top: 24px;
       border-top: 1px solid var(--border);
     }
+    .page-header .breadcrumb {
+      font-size: 14px;
+      font-weight: normal;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+    .page-header .breadcrumb a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+    .page-header .breadcrumb a:hover {
+      color: var(--text-primary);
+    }
 </style>
 </head>
 <body>
@@ -704,7 +718,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           <div class="page-header">
             <div>
               <div class="breadcrumb">
-                <a href="employee-dashboard.html">Home</a>
+                <a href="/dashboard">Home</a>
                 <i data-lucide="chevron-right" width="14"></i>
                 <span>Create New User</span>
               </div>
