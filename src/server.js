@@ -2126,7 +2126,7 @@ app.get('/maintenance', requireAuth, async (req, res) => {
     const all_assets = req.user.role === 'employee'
         ? await query(`SELECT id, asset_tag, brand, model FROM assets WHERE current_owner_id = ? ORDER BY asset_tag`, [req.employee.id || 'none'])
         : await query(`SELECT id, asset_tag, brand, model FROM assets ORDER BY asset_tag`);
-    res.render('maintenance.html', { maintenance, all_assets, statusFilter: statusFilter || '' });
+    res.render('maintenance.html', { maintenance, all_assets, statusFilter: statusFilter || '', selected_asset_id: req.query.asset_id });
 });
 
 app.post('/maintenance', requireAuth, async (req, res) => {
