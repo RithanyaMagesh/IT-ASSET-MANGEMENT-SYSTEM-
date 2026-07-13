@@ -658,8 +658,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             <div style="flex:1; min-width:180px;">
               <label style="display:block; font-size:11px; color:var(--text-secondary); margin-bottom:6px; font-family:var(--font-data); text-transform:uppercase;">Asset</label>
               <select name="asset_id" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-size:13px; outline:none;">
-                <option value="">— Select assigned asset —</option>
-                {% for a in assets %}<option value="{{ a.id }}">{{ a.asset_tag }} — {{ a.brand }} {{ a.model }}</option>{% endfor %}
+                <option value="" {% if not selected_asset_id %}selected{% endif %}>— Select assigned asset —</option>
+                {% for a in assets %}<option value="{{ a.id }}" {% if selected_asset_id == a.id %}selected{% endif %}>{{ a.asset_tag }} — {{ a.brand }} {{ a.model }}</option>{% endfor %}
               </select>
             </div>
             <div style="flex:1; min-width:180px;">

@@ -768,7 +768,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               <h1 class="asset-name">{{ asset.brand }} {{ asset.model }}</h1>
               <div class="asset-id-row">
                 <span style="color: var(--accent-ice);">{{ asset.asset_tag }}</span>
-                <span class="badge badge-active" style="padding:4px 8px; font-size:12px; text-transform:uppercase;">{{ asset.status }}</span>
+                <span class="badge {% if asset.status == 'assigned' %}badge-active{% elif asset.status == 'available' %}badge-neutral{% elif asset.status == 'maintenance' %}badge-warn{% else %}badge-critical{% endif %}" style="padding:4px 8px; font-size:12px; text-transform:uppercase;">{{ asset.status }}</span>
               </div>
               <div class="asset-meta-row">
                 Serial #{{ asset.serial_number }} <div class="meta-dot"></div> {{ asset.location }} <div class="meta-dot"></div> Added {{ asset.created_at | truncate(10, true, "") }}
@@ -777,7 +777,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           </div>
           
           <div class="header-actions">
-            <button class="btn btn-outline"><i data-lucide="arrow-left-right"></i> Transfer</button>
+            {% if user.role == 'admin' %}
+            <a href="/transfers?asset_id={{ asset.id }}" class="btn btn-outline" style="text-decoration:none;"><i data-lucide="arrow-left-right"></i> Transfer</a>
+            {% else %}
+            <a href="/transfer-request?asset_id={{ asset.id }}" class="btn btn-outline" style="text-decoration:none;"><i data-lucide="arrow-left-right"></i> Transfer</a>
+            {% endif %}
             <a href="/assets/{{ asset.id }}/edit" class="btn btn-primary" style="text-decoration:none;"><i data-lucide="pen-line"></i> Edit Asset</a>
             <button class="btn btn-outline" style="padding:8px;"><i data-lucide="more-vertical" width="16"></i></button>
           </div>
@@ -970,18 +974,31 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
           <!-- Quick Actions -->
           <div class="action-list fade-up delay-5">
-            <a href="#" class="action-list-item">
+            <a href="/maintenance/new?asset_id={{ asset.id }}" class="action-list-item">
               <i data-lucide="wrench" width="16"></i> Request Maintenance
             </a>
-            <a href="#" class="action-list-item">
+            
+            {% if user.role == 'admin' %}
+            <a href="/transfers?asset_id={{ asset.id }}" class="action-list-item">
               <i data-lucide="arrow-left-right" width="16"></i> Initiate Transfer
             </a>
-            <a href="#" class="action-list-item neutral">
+            
+            <form id="archive-form" action="/api/assets/{{ asset.id }}/archive" method="POST" style="display:none;">
+              <input type="hidden" name="reason" value="Manual Archive">
+            </form>
+            <a href="#" class="action-list-item neutral" onclick="if(confirm('Are you sure you want to archive this asset?')) document.getElementById('archive-form').submit(); return false;">
               <i data-lucide="archive" width="16"></i> Archive Asset
             </a>
-            <a href="#" class="action-list-item danger">
+
+            <form id="lost-form" action="/api/assets/{{ asset.id }}/lost-stolen" method="POST" style="display:none;"></form>
+            <a href="#" class="action-list-item danger" onclick="if(confirm('Are you sure you want to mark this asset as lost or stolen?')) document.getElementById('lost-form').submit(); return false;">
               <i data-lucide="trash-2" width="16"></i> Mark as Lost/Stolen
             </a>
+            {% else %}
+            <a href="/transfer-request?asset_id={{ asset.id }}" class="action-list-item">
+              <i data-lucide="arrow-left-right" width="16"></i> Initiate Transfer
+            </a>
+            {% endif %}
           </div>
 
         </div>
