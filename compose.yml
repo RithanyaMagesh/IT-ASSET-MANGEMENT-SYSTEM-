@@ -16,7 +16,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       DEFAULT_USER_PASSWORD: ${DEFAULT_USER_PASSWORD:?Set DEFAULT_USER_PASSWORD in .env}
     volumes:
-      - ./database.sqlite:/data/database.sqlite
+      - ./data:/data
     init: true
     security_opt:
       - no-new-privileges:true
