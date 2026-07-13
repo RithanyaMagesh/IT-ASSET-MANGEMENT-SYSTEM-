@@ -565,8 +565,20 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     .feed-text { flex: 1; font-size: 13px; line-height: 1.4; color: var(--text-primary); margin-bottom: 4px; }
     .feed-meta { font-family: var(--font-data); font-size: 11px; color: var(--text-secondary); }
 
-    .transfer-arrow { color: var(--text-disabled); margin: 0 8px; }
-
+    .page-header .breadcrumb {
+      font-size: 14px;
+      font-weight: normal;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+    .page-header .breadcrumb a {
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+    .page-header .breadcrumb a:hover {
+      color: var(--text-primary);
+    }
   </style>
 </head>
 <body>
@@ -834,7 +846,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           <div class="page-header">
             <div>
               <div class="breadcrumb">
-                <a href="employee-dashboard.html">Issues</a>
+                <a href="/maintenance">Issues</a>
                 <i data-lucide="chevron-right" width="14"></i>
                 <span>Raise New Issue</span>
               </div>
