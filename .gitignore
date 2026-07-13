@@ -7,4 +7,6 @@ cookies.txt
 database.sqlite
 database.sqlite-wal
 database.sqlite-shm
+data/
+cognix_offline_deployment.zip
 
