@@ -136,7 +136,7 @@ njEnv.addFilter('shortid', (val) => {
 
 // Standard SQL expressions and helpers for calculating and verifying asset warranties
 const WARRANTY_DATE_EXPR = `COALESCE(a.warrantyExpiryDate, a.warranty_date)`;
-const WARRANTY_ENABLED_EXPR = `(COALESCE(a.hasWarranty, 0) = 1 OR (LOWER(COALESCE(a.in_warranty_status, '')) = 'yes' AND ${WARRANTY_DATE_EXPR} IS NOT NULL))`;
+const WARRANTY_ENABLED_EXPR = `(COALESCE(a.hasWarranty, 0) = 1 OR LOWER(COALESCE(a.in_warranty_status, '')) = 'yes' OR ${WARRANTY_DATE_EXPR} IS NOT NULL)`;
 
 /**
  * Normalizes user input values for warranty flags and dates.
