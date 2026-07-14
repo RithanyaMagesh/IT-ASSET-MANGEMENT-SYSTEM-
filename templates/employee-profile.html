@@ -640,14 +640,30 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           </div>
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:24px;" class="fade-up delay-2">
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:20px; margin-bottom:24px;" class="fade-up delay-2">
           <div class="card">
-            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Email</div>
-            <div style="font-size:14px;">{{ employee.email }}</div>
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Employee ID</div>
+            <div style="font-size:14px; font-family:var(--font-data);">{{ employee.employee_no or "—" }}</div>
           </div>
           <div class="card">
-            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Phone</div>
-            <div style="font-family:var(--font-data);">{{ employee.phone or "—" }}</div>
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Title</div>
+            <div style="font-size:14px;">{{ employee.title or "—" }}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Email</div>
+            <div style="font-size:14px;">{{ employee.email or "—" }}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Mobile</div>
+            <div style="font-family:var(--font-data);">{{ employee.mobile or employee.phone or "—" }}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Drona ID</div>
+            <div style="font-size:14px; font-family:var(--font-data);">{{ employee.drona_id or "—" }}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Gov ID</div>
+            <div style="font-size:14px; font-family:var(--font-data);">{{ employee.gov_id or "—" }}</div>
           </div>
         </div>
 

@@ -10,6 +10,8 @@ const path = require('path');
 const fs = require('fs');
 const dbEvents = require('./events');
 
+const schemaWarnings = [];
+
 // Resolve database path (defaults to database.sqlite in the project root)
 const dbPath = path.resolve(process.env.DB_PATH || path.join(__dirname, '../database.sqlite'));
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -47,6 +49,7 @@ function initDB() {
             db.run(`CREATE TABLE IF NOT EXISTS employees (
                 id TEXT PRIMARY KEY,
                 user_id TEXT UNIQUE,
+                employee_no TEXT,
                 name TEXT NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 phone TEXT,
@@ -57,6 +60,15 @@ function initDB() {
                 manager_id TEXT,
                 emergency_contact TEXT,
                 address TEXT,
+                title TEXT,
+                gender TEXT,
+                ext TEXT,
+                dob TEXT,
+                mobile TEXT,
+                group_number TEXT,
+                division_number TEXT,
+                drona_id TEXT,
+                gov_id TEXT,
                 status TEXT NOT NULL DEFAULT 'active',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
@@ -285,6 +297,17 @@ function initDB() {
                                 pendingMigrations.push(`ALTER TABLE employees ADD COLUMN address TEXT`);
                             }
                             
+                            const newEmpCols = [
+                                'employee_no TEXT', 'title TEXT', 'gender TEXT', 'ext TEXT', 'dob TEXT',
+                                'mobile TEXT', 'group_number TEXT', 'division_number TEXT', 'drona_id TEXT', 'gov_id TEXT'
+                            ];
+                            newEmpCols.forEach(colDef => {
+                                const colName = colDef.split(' ')[0];
+                                if (!existingEmpCols.includes(colName)) {
+                                    pendingMigrations.push(`ALTER TABLE employees ADD COLUMN ${colDef}`);
+                                }
+                            });
+
                             db.all("PRAGMA table_info(transfers)", (err, tRows) => {
                                 if (err) return reject(err);
                                 const existingTCols = tRows.map(r => r.name);
@@ -297,11 +320,36 @@ function initDB() {
                                     if (!existingRequestCols.includes('fulfilled_asset_id')) {
                                         pendingMigrations.push(`ALTER TABLE requests ADD COLUMN fulfilled_asset_id TEXT`);
                                     }
-                                    if (pendingMigrations.length === 0) return resolve();
-                                    db.exec(pendingMigrations.join(';'), (migrationErr) => {
-                                        if (migrationErr) reject(migrationErr);
-                                        else resolve();
+                                    
+                                    const runPending = () => new Promise((res, rej) => {
+                                        if (pendingMigrations.length === 0) return res();
+                                        db.exec(pendingMigrations.join(';'), err => err ? rej(err) : res());
                                     });
+
+                                    runPending().then(async () => {
+                                        schemaWarnings.length = 0; // Clear warnings
+                                        const checkUnique = (colName) => new Promise((res, rej) => {
+                                            db.all(`SELECT ${colName} FROM employees WHERE ${colName} IS NOT NULL AND ${colName} != '' GROUP BY ${colName} HAVING COUNT(*) > 1`, (err, duplicates) => {
+                                                if (err) return rej(err);
+                                                if (duplicates && duplicates.length > 0) {
+                                                    const vals = duplicates.map(d => d[colName]).join(', ');
+                                                    schemaWarnings.push(`Duplicate ${colName} values found: ${vals}. Skipping unique index creation.`);
+                                                    res();
+                                                } else {
+                                                    db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_${colName} ON employees(${colName}) WHERE ${colName} IS NOT NULL AND ${colName} != ''`, err => err ? rej(err) : res());
+                                                }
+                                            });
+                                        });
+
+                                        try {
+                                            await checkUnique('employee_no');
+                                            await checkUnique('drona_id');
+                                            await checkUnique('gov_id');
+                                            resolve();
+                                        } catch (idxErr) {
+                                            reject(idxErr);
+                                        }
+                                    }).catch(reject);
                                 });
                             });
                         });
@@ -421,5 +469,6 @@ module.exports = {
     query,
     run,
     get,
-    transaction
+    transaction,
+    schemaWarnings
 };
