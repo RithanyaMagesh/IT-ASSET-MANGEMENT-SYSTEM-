@@ -4,6 +4,21 @@ This guide provides step-by-step instructions for deploying the **D-Sampada (Cog
 
 ---
 
+## 📂 Deployment Package Options
+
+Depending on the target machine's network connectivity, select the appropriate deployment files to copy:
+
+*   **Online Deployment (Target has Internet access)**:
+    *   **Only requires**: `cognix_offline_deployment.zip` (Source files and configuration)
+    *   *Docker Compose will download the base images and libraries from the internet during the build.*
+*   **100% Offline Deployment (Air-gapped target)**:
+    *   **Requires both**:
+        1.  `cognix_offline_deployment.zip` (Source files and configuration)
+        2.  `cognixasset_image.tar` (Pre-built Docker image (~97MB) created in Step 0)
+    *   *Docker will load the image locally without requiring internet access.*
+
+---
+
 ## 📋 Prerequisites
 
 Before starting, ensure the target machine has the following software installed:
