@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const dbEvents = require('./events');
 
-const schemaWarnings = [];
+let schemaWarnings = [];
 
 // Resolve database path (defaults to database.sqlite in the project root)
 const dbPath = path.resolve(process.env.DB_PATH || path.join(__dirname, '../database.sqlite'));
@@ -29,6 +29,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
  * @returns {Promise<void>} Resolves when initialization is complete.
  */
 function initDB() {
+    schemaWarnings = [];
     return new Promise((resolve, reject) => {
         db.serialize(() => {
             // Enable foreign keys, WAL mode for high concurrency, and busy timeout
@@ -49,7 +50,6 @@ function initDB() {
             db.run(`CREATE TABLE IF NOT EXISTS employees (
                 id TEXT PRIMARY KEY,
                 user_id TEXT UNIQUE,
-                employee_no TEXT,
                 name TEXT NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 phone TEXT,
@@ -60,15 +60,6 @@ function initDB() {
                 manager_id TEXT,
                 emergency_contact TEXT,
                 address TEXT,
-                title TEXT,
-                gender TEXT,
-                ext TEXT,
-                dob TEXT,
-                mobile TEXT,
-                group_number TEXT,
-                division_number TEXT,
-                drona_id TEXT,
-                gov_id TEXT,
                 status TEXT NOT NULL DEFAULT 'active',
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
@@ -212,9 +203,12 @@ function initDB() {
                 is_read INTEGER DEFAULT 0,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
-            )`, (err) => {
+            )`);
+
+            // 12. Additional schema migrations and dynamic columns
+            db.run(`SELECT 1`, (err) => {
                 if (err) return reject(err);
-                
+
                 // Define dynamic/extended schema columns for asset custom attributes
                 const newColumns = [
                     'sl_no TEXT',
@@ -296,10 +290,10 @@ function initDB() {
                             if (!existingEmpCols.includes('address')) {
                                 pendingMigrations.push(`ALTER TABLE employees ADD COLUMN address TEXT`);
                             }
-                            
                             const newEmpCols = [
-                                'employee_no TEXT', 'title TEXT', 'gender TEXT', 'ext TEXT', 'dob TEXT',
-                                'mobile TEXT', 'group_number TEXT', 'division_number TEXT', 'drona_id TEXT', 'gov_id TEXT'
+                                'employee_no TEXT', 'drona_id TEXT', 'gov_id TEXT', 'pis_pin TEXT',
+                                'group_number TEXT', 'division_number TEXT', 'title TEXT', 'gender TEXT',
+                                'ext TEXT', 'dob DATE'
                             ];
                             newEmpCols.forEach(colDef => {
                                 const colName = colDef.split(' ')[0];
@@ -307,7 +301,7 @@ function initDB() {
                                     pendingMigrations.push(`ALTER TABLE employees ADD COLUMN ${colDef}`);
                                 }
                             });
-
+                            
                             db.all("PRAGMA table_info(transfers)", (err, tRows) => {
                                 if (err) return reject(err);
                                 const existingTCols = tRows.map(r => r.name);
@@ -321,34 +315,40 @@ function initDB() {
                                         pendingMigrations.push(`ALTER TABLE requests ADD COLUMN fulfilled_asset_id TEXT`);
                                     }
                                     
-                                    const runPending = () => new Promise((res, rej) => {
-                                        if (pendingMigrations.length === 0) return res();
-                                        db.exec(pendingMigrations.join(';'), err => err ? rej(err) : res());
-                                    });
-
-                                    runPending().then(async () => {
-                                        schemaWarnings.length = 0; // Clear warnings
-                                        const checkUnique = (colName) => new Promise((res, rej) => {
-                                            db.all(`SELECT ${colName} FROM employees WHERE ${colName} IS NOT NULL AND ${colName} != '' GROUP BY ${colName} HAVING COUNT(*) > 1`, (err, duplicates) => {
-                                                if (err) return rej(err);
-                                                if (duplicates && duplicates.length > 0) {
-                                                    const vals = duplicates.map(d => d[colName]).join(', ');
-                                                    schemaWarnings.push(`Duplicate ${colName} values found: ${vals}. Skipping unique index creation.`);
-                                                    res();
-                                                } else {
-                                                    db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_employees_${colName} ON employees(${colName}) WHERE ${colName} IS NOT NULL AND ${colName} != ''`, err => err ? rej(err) : res());
-                                                }
+                                    const runMigrations = () => {
+                                        if (pendingMigrations.length === 0) return Promise.resolve();
+                                        return new Promise((res, rej) => {
+                                            db.exec(pendingMigrations.join(';'), (migrationErr) => {
+                                                if (migrationErr) rej(migrationErr);
+                                                else res();
                                             });
                                         });
+                                    };
 
-                                        try {
-                                            await checkUnique('employee_no');
-                                            await checkUnique('drona_id');
-                                            await checkUnique('gov_id');
-                                            resolve();
-                                        } catch (idxErr) {
-                                            reject(idxErr);
-                                        }
+                                    runMigrations().then(() => {
+                                        // Conditional Index Creation for employees
+                                        const checkAndCreateIndex = (colName, indexName) => {
+                                            return new Promise((res, rej) => {
+                                                db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
+                                                    if (err) return rej(err);
+                                                    if (rows && rows.length > 0) {
+                                                        schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
+                                                        res();
+                                                    } else {
+                                                        db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
+                                                            if (err) rej(err);
+                                                            else res();
+                                                        });
+                                                    }
+                                                });
+                                            });
+                                        };
+
+                                        Promise.all([
+                                            checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
+                                            checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
+                                            checkAndCreateIndex('gov_id', 'idx_employees_gov_id')
+                                        ]).then(() => resolve()).catch(reject);
                                     }).catch(reject);
                                 });
                             });
@@ -470,5 +470,5 @@ module.exports = {
     run,
     get,
     transaction,
-    schemaWarnings
+    getSchemaWarnings: () => schemaWarnings
 };

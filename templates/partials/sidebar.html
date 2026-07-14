@@ -1,3 +1,13 @@
+{% if schemaWarnings and schemaWarnings | length > 0 %}
+<div style="background-color: rgba(239, 68, 68, 0.9); color: white; padding: 12px; text-align: center; font-size: 13px; z-index: 9999; width: 100%; border-bottom: 1px solid rgba(255,255,255,0.2);">
+  <strong>System Warning:</strong> The database schema is operating in a degraded state due to duplicate data during migration.
+  <ul style="margin: 4px 0 0 0; padding-left: 20px; text-align: left; display: inline-block;">
+    {% for warning in schemaWarnings %}
+      <li>{{ warning }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
 <aside class="sidebar">
     <div class="sidebar-header" style="flex-direction: column; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 10px;">
       <div class="logo" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;">
