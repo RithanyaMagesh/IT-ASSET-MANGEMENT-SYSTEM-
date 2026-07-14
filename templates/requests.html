@@ -924,6 +924,16 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
   })();
 
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+  }
+
   function showRequestDetails(id) {
     const btn = document.querySelector(`button[data-req-id="${id}"]`);
     if (!btn) return;
@@ -944,12 +954,12 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     } else if (status === 'rejected') {
         statusHtml = '<span class="badge badge-critical">Rejected</span>';
     } else {
-        statusHtml = `<span class="badge badge-neutral">${status.charAt(0).toUpperCase() + status.slice(1)}</span>`;
+        statusHtml = `<span class="badge badge-neutral">${escapeHtml(status.charAt(0).toUpperCase() + status.slice(1))}</span>`;
     }
 
     document.getElementById('modal-req-id').textContent = 'REQ-' + id.substring(0, 8).toUpperCase();
     document.getElementById('modal-req-type').textContent = reqType;
-    document.getElementById('modal-req-emp').innerHTML = `<strong>${empName}</strong> <span style="color: var(--text-secondary); font-size:12px;">(${dept})</span>`;
+    document.getElementById('modal-req-emp').innerHTML = `<strong>${escapeHtml(empName)}</strong> <span style="color: var(--text-secondary); font-size:12px;">(${escapeHtml(dept)})</span>`;
     document.getElementById('modal-req-date').textContent = date;
     document.getElementById('modal-req-status').innerHTML = statusHtml;
 
@@ -993,7 +1003,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             fields = parsed;
         }
 
-        html += `<h4 style="color:var(--accent-amber); font-family:var(--font-display); border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:8px;">${titleText}</h4>`;
+        html += `<h4 style="color:var(--accent-amber); font-family:var(--font-display); border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:8px;">${escapeHtml(titleText)}</h4>`;
         html += '<table style="width:100%; border-collapse:collapse; font-size:13px;">';
         
         for (const [key, val] of Object.entries(fields)) {
@@ -1005,8 +1015,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             
             html += `
                 <tr style="border-bottom:1px solid rgba(30,42,69,0.3);">
-                    <td style="padding:10px 0; font-weight:600; color:var(--text-secondary); width:35%; vertical-align:top;">${formattedKey}</td>
-                    <td style="padding:10px 0; color:var(--text-primary); vertical-align:top; font-family:var(--font-data); white-space:pre-wrap;">${val !== null && val !== undefined ? val : '—'}</td>
+                    <td style="padding:10px 0; font-weight:600; color:var(--text-secondary); width:35%; vertical-align:top;">${escapeHtml(formattedKey)}</td>
+                    <td style="padding:10px 0; color:var(--text-primary); vertical-align:top; font-family:var(--font-data); white-space:pre-wrap;">${val !== null && val !== undefined ? escapeHtml(val) : '—'}</td>
                 </tr>
             `;
         }
@@ -1016,7 +1026,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     } else {
         detailsContainer.innerHTML = `
             <div style="font-family:var(--font-ui); font-size:14px; line-height:1.6; color:var(--text-primary); white-space:pre-wrap; background:var(--bg-raised); border:1px solid var(--border); padding:16px; border-radius:6px;">
-                ${rawJustification || 'No justification provided.'}
+                ${escapeHtml(rawJustification) || 'No justification provided.'}
             </div>
         `;
     }
