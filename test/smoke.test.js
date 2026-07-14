@@ -715,3 +715,402 @@ test('excel import and approval flow preserves employee ownership and requests m
     const rejectedApp = await dbGet(dbPath, `SELECT * FROM approvals WHERE request_id = ?`, [reqRow2.id]);
     assert.equal(rejectedApp.status, 'rejected');
 });
+
+test('employee excel import and auto-assignment E2E flow', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-emp-excel-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 5900 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+    
+    // Seed an employee
+    const bcrypt = require('bcrypt');
+    const empUserId = 'emp-user-excel';
+    const empEmployeeId = 'emp-employee-excel';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'excelemp', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Sales', 'Pune', 'active')`, [empEmployeeId, empUserId, 'Excel Employee', 'excelemp@cognixasset.com']);
+
+    const employeeCookie = await login(baseUrl, 'excelemp', 'empPassword123!');
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+    // Generate Excel file that tries to assign ownership to a different email to test override
+    const wb = xlsx.utils.book_new();
+    const ws = xlsx.utils.json_to_sheet([{
+        asset_tag: 'AST-EMP-EXCEL-TEST',
+        brand: 'Apple',
+        model: 'MacBook Pro M2',
+        serial_number: 'SN-EMP-EXCEL-TEST',
+        category: 'Laptop',
+        owner_email: 'wrong-email@cognixasset.com' // Should be overridden to excelemp@cognixasset.com
+    }]);
+    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    // Upload as employee
+    const formData = new FormData();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    formData.append('excel_file', blob, 'test_import.xlsx');
+
+    const importRes = await fetch(`${baseUrl}/assets/import`, {
+        method: 'POST',
+        headers: { cookie: employeeCookie },
+        body: formData
+    });
+    assert.equal(importRes.status, 200, stderr);
+
+    // Verify asset status is pending and owner is overridden to excelemp
+    const asset = await dbGet(dbPath, `SELECT * FROM assets WHERE asset_tag = ?`, ['AST-EMP-EXCEL-TEST']);
+    assert.ok(asset);
+    assert.equal(asset.status, 'pending');
+    assert.equal(asset.current_owner_id, empEmployeeId);
+    assert.equal(asset.source_type, 'excel_import_employee');
+
+    // Verify request was created in pending state
+    const pendingRequest = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+    assert.ok(pendingRequest);
+    assert.equal(pendingRequest.status, 'pending');
+    assert.equal(pendingRequest.request_type, 'Excel Import');
+    assert.equal(pendingRequest.employee_id, empEmployeeId);
+
+    // Admin approves the import
+    const approveRes = await fetch(`${baseUrl}/pending-imports/${asset.id}/approve`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        redirect: 'manual'
+    });
+    assert.equal(approveRes.status, 302);
+
+    // Verify approved asset status is 'assigned' and request is 'approved'
+    const approvedAsset = await dbGet(dbPath, `SELECT * FROM assets WHERE id = ?`, [asset.id]);
+    assert.equal(approvedAsset.status, 'assigned');
+
+    const approvedRequest = await dbGet(dbPath, `SELECT * FROM requests WHERE id = ?`, [pendingRequest.id]);
+    assert.equal(approvedRequest.status, 'approved');
+
+    // Verify asset appears in employee's /employee/my-assets
+    const myAssetsRes = await fetch(`${baseUrl}/employee/my-assets`, { headers: { cookie: employeeCookie } });
+    const myAssets = await myAssetsRes.json();
+    assert.ok(myAssets.find(a => a.id === asset.id));
+});
+
+test('employee role routing restrictions', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-restrict-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 6400 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    // Seed employee
+    const bcrypt = require('bcrypt');
+    const empUserId = 'restrict-emp-user';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'restrictemp', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES ('restrict-emp-id', ?, 'Restrict Emp', 'restrict@cognix.com', 'IT', 'Pune', 'active')`, [empUserId]);
+
+    const employeeCookie = await login(baseUrl, 'restrictemp', 'empPassword123!');
+
+    // Access admin-only pages
+    const routes = ['/pending-imports', '/reports', '/approvals'];
+    for (const route of routes) {
+        const res = await fetch(`${baseUrl}${route}`, { headers: { cookie: employeeCookie } });
+        assert.equal(res.status, 403, `Route ${route} should be blocked with 403`);
+    }
+});
+
+test('admin excel import smart owner mapping validation', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-admin-import-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 6900 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    // Seed employee
+    const bcrypt = require('bcrypt');
+    const empUserId = 'valid-emp-user';
+    const empEmployeeId = 'valid-emp-id';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'validemp', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Sales', 'Pune', 'active')`, [empEmployeeId, empUserId, 'Valid Employee', 'validemp@cognix.com']);
+
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+    // Generate Excel with one valid owner and one invalid owner
+    const wb = xlsx.utils.book_new();
+    const ws = xlsx.utils.json_to_sheet([
+        {
+            asset_tag: 'AST-VALID-OWNER',
+            brand: 'Apple',
+            model: 'MacBook',
+            serial_number: 'SN-VALID-OWNER',
+            category: 'Laptop',
+            owner_email: 'validemp@cognix.com'
+        },
+        {
+            asset_tag: 'AST-INVALID-OWNER',
+            brand: 'Dell',
+            model: 'Inspiron',
+            serial_number: 'SN-INVALID-OWNER',
+            category: 'Laptop',
+            owner_email: 'nonexistent@cognix.com'
+        }
+    ]);
+    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+
+    const formData = new FormData();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    formData.append('excel_file', blob, 'test_import.xlsx');
+
+    const importRes = await fetch(`${baseUrl}/assets/import`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        body: formData
+    });
+    assert.equal(importRes.status, 200, stderr);
+
+    // Verify AST-VALID-OWNER has owner set and pending request created
+    const asset1 = await dbGet(dbPath, `SELECT * FROM assets WHERE asset_tag = ?`, ['AST-VALID-OWNER']);
+    assert.ok(asset1);
+    assert.equal(asset1.current_owner_id, empEmployeeId);
+    
+    const request1 = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset1.id]);
+    assert.ok(request1);
+    assert.equal(request1.status, 'pending');
+
+    // Verify AST-INVALID-OWNER has NULL owner and no pending request
+    const asset2 = await dbGet(dbPath, `SELECT * FROM assets WHERE asset_tag = ?`, ['AST-INVALID-OWNER']);
+    assert.ok(asset2);
+    assert.equal(asset2.current_owner_id, null);
+
+    const request2 = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset2.id]);
+    assert.ok(!request2);
+});
+
+test('employee maintenance ticket submission E2E flow', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-maintenance-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 7400 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    // Seed employee and assigned asset
+    const bcrypt = require('bcrypt');
+    const empUserId = 'maint-emp-user';
+    const empEmployeeId = 'maint-emp-id';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'maintemp', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'IT', 'Pune', 'active')`, [empEmployeeId, empUserId, 'Maint Employee', 'maint@cognix.com']);
+    await dbRun(dbPath, `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, status, current_owner_id) VALUES (?, 'AST-MAINT-1', 'Apple', 'MacBook', 'SN-MAINT-1', 'Laptop', 'assigned', ?)`, ['maint-asset-id', empEmployeeId]);
+
+    const employeeCookie = await login(baseUrl, 'maintemp', 'empPassword123!');
+
+    // Submit maintenance report
+    const reportRes = await fetch(`${baseUrl}/maintenance`, {
+        method: 'POST',
+        headers: {
+            cookie: employeeCookie,
+            'content-type': 'application/x-www-form-urlencoded'
+        },
+        body: new URLSearchParams({
+            asset_id: 'maint-asset-id',
+            issue_description: 'Screen is flickering'
+        }),
+        redirect: 'manual'
+    });
+    assert.equal(reportRes.status, 302);
+
+    // Verify maintenance row created
+    const maintRow = await dbGet(dbPath, `SELECT * FROM maintenance WHERE asset_id = ?`, ['maint-asset-id']);
+    assert.ok(maintRow);
+    assert.equal(maintRow.issue_description, 'Screen is flickering');
+    assert.equal(maintRow.reported_by, empUserId);
+
+    // Verify it appears in /maintenance listing
+    const listRes = await fetch(`${baseUrl}/maintenance`, { headers: { cookie: employeeCookie } });
+    const listHtml = await listRes.text();
+    assert.match(listHtml, /Screen is flickering/);
+});
+
+test('real-time SSE event emission check', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-sse-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 7900 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+    // Connect to SSE endpoint
+    const controller = new AbortController();
+    const ssePromise = new Promise(async (resolve, reject) => {
+        try {
+            const res = await fetch(`${baseUrl}/api/events`, {
+                headers: { cookie: adminCookie },
+                signal: controller.signal
+            });
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                const text = decoder.decode(value);
+                if (text.includes('db_changed')) {
+                    resolve(true);
+                    return;
+                }
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') reject(err);
+        }
+    });
+
+    // Wait short delay, then perform DB change
+    await new Promise(resolve => setTimeout(resolve, 500));
+    
+    // Perform database change using admin import upload (minimal)
+    const wb = xlsx.utils.book_new();
+    const ws = xlsx.utils.json_to_sheet([{
+        asset_tag: 'AST-SSE-TEST',
+        brand: 'Apple',
+        model: 'MacBook',
+        serial_number: 'SN-SSE-TEST',
+        category: 'Laptop'
+    }]);
+    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const formData = new FormData();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    formData.append('excel_file', blob, 'test.xlsx');
+    
+    await fetch(`${baseUrl}/assets/import`, {
+        method: 'POST',
+        headers: { cookie: adminCookie },
+        body: formData
+    });
+
+    // Await event receipt
+    const eventReceived = await Promise.race([
+        ssePromise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout waiting for SSE event")), 5000))
+    ]);
+
+    controller.abort();
+    assert.equal(eventReceived, true);
+});
