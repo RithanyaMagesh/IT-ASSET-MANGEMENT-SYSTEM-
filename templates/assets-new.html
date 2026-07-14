@@ -669,6 +669,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             {% endfor %}
           </ul>
           {% endif %}
+          <div style="margin-top: 14px;">
+            {% if user.role == 'employee' %}
+            <a href="/requests" class="btn btn-outline" style="padding: 6px 12px; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="file-text" width="14"></i> View My Requests</a>
+            {% else %}
+            <a href="/pending-imports" class="btn btn-outline" style="padding: 6px 12px; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;"><i data-lucide="file-spreadsheet" width="14"></i> View Pending Imports</a>
+            {% endif %}
+          </div>
         </div>
         {% endif %}
 
@@ -699,11 +706,14 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             }
           }
           
-          /* {% if importSummary %} */
           document.addEventListener("DOMContentLoaded", function() {
-            switchTab('import');
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('tab') === 'import' || {% if importSummary %}true{% else %}false{% endif %}) {
+              switchTab('import');
+            } else {
+              switchTab('manual');
+            }
           });
-          /* {% endif %} */
         </script>
 
         <!-- Import Form Container -->

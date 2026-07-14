@@ -692,10 +692,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           <div class="action-left"><span style="color:var(--text-secondary); font-size:13px;">{% if user.role == 'employee' %}Showing your assigned assets{% else %}Showing live inventory data{% endif %}</span></div>
           
           <div class="action-right" style="display:flex; gap:12px;">
-            <a href="/inventory/export" class="btn btn-outline" style="text-decoration:none;">
+            <a href="/inventory/export" class="btn btn-outline" style="text-decoration:none; display: inline-flex; align-items: center; gap: 6px;">
               <i data-lucide="download" width="16" height="16"></i> Export CSV
             </a>
-            <a href="/assets/new" class="btn btn-primary">
+            <a href="/assets/new?tab=import" class="btn btn-outline" style="text-decoration:none; display: inline-flex; align-items: center; gap: 6px;">
+              <i data-lucide="file-spreadsheet" width="16" height="16"></i> Import Excel
+            </a>
+            <a href="/assets/new" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 6px;">
               <i data-lucide="{% if user.role == 'employee' %}plus-circle{% else %}plus{% endif %}" width="16"></i>
               {% if user.role == 'employee' %}Request Asset{% else %}Add Asset{% endif %}
             </a>
