@@ -777,7 +777,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           </div>
           
           <div class="header-actions">
-            {% if user.role == 'admin' %}
+            {% if user.role != 'employee' and asset.status == 'available' %}
+            <a href="/asset-assignment?asset_id={{ asset.id }}" class="btn btn-primary" style="text-decoration:none; background:var(--accent-amber); border-color:var(--accent-amber); display:inline-flex; align-items:center; gap:6px;"><i data-lucide="user-check" width="16" height="16"></i> Assign Asset</a>
+            {% endif %}
+            {% if user.role == 'admin' or user.role == 'super_admin' %}
             <a href="/transfers?asset_id={{ asset.id }}" class="btn btn-outline" style="text-decoration:none;"><i data-lucide="arrow-left-right"></i> Transfer</a>
             {% else %}
             <a href="/transfer-request?asset_id={{ asset.id }}" class="btn btn-outline" style="text-decoration:none;"><i data-lucide="arrow-left-right"></i> Transfer</a>

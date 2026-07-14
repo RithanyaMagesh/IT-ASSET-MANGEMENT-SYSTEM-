@@ -746,6 +746,9 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <div style="display:flex; gap:8px;">
                     <a href="/assets/{{ asset.id }}" class="btn btn-outline" style="padding: 4px 10px; font-size: 12px;">View</a>
                     {% if user.role != 'employee' %}
+                      {% if asset.status == 'available' %}
+                      <a href="/asset-assignment?asset_id={{ asset.id }}" class="btn btn-primary" style="padding: 4px 10px; font-size: 12px; background: var(--accent-amber); border-color: var(--accent-amber); text-decoration: none; display: inline-flex; align-items: center;">Assign</a>
+                      {% endif %}
                     <a href="/assets/{{ asset.id }}/edit" class="btn btn-outline" style="padding: 4px 10px; font-size: 12px; border-color: var(--accent-amber); color: var(--accent-amber);">Edit</a>
                     <form method="POST" action="/api/assets/{{ asset.id }}/archive" style="display:inline;" onsubmit="return confirm('Archive {{ asset.asset_tag }}?')">
                       <input type="hidden" name="reason" value="Manual Archive">
