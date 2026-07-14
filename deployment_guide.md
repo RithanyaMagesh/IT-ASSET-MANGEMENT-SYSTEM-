@@ -257,3 +257,45 @@ npm start
   # Restart to trigger fresh auto-seeding
   npm start
   ```
+
+---
+
+## ⚙️ Changing the Access URL / Port after Deployment
+
+If you need to host the application on a different port or expose it to other computers on your Local Area Network (LAN), follow these instructions:
+
+### For Docker Deployment (Docker Desktop / WSL2)
+1. Open the **`compose.yml`** file in your project folder.
+2. Locate the `ports` mapping:
+   ```yaml
+   ports:
+     - "3000:3000"
+   ```
+3. Change the first number (the host port) to your desired port. For example, to make it accessible at port `8080`:
+   ```yaml
+   ports:
+     - "8080:3000"
+   ```
+4. Apply changes by restarting the container:
+   ```bash
+   docker compose down
+   docker compose up -d
+   ```
+   *The application will now be accessible at **`http://localhost:8080`** (or **`http://<YOUR-IP-ADDRESS>:8080`** for other computers on the LAN).*
+
+### For Native Node.js Deployment
+1. Open your **`.env`** configuration file.
+2. Add or modify the `PORT` and `HOST` variables:
+   ```env
+   # Set the desired port (e.g. 8080)
+   PORT=8080
+   
+   # Set HOST to 0.0.0.0 to bind to all network interfaces (allows LAN access)
+   HOST=0.0.0.0
+   ```
+3. Restart the server in your terminal:
+   ```bash
+   # Press Ctrl+C to stop, then run:
+   npm start
+   ```
+   *The application will now listen on port `8080`. Users can access it at **`http://localhost:8080`** on the host machine, or **`http://<YOUR-IP-ADDRESS>:8080`** from any other computer in the same network.*
