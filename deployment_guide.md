@@ -1,0 +1,183 @@
+# DRDO Cognix — Offline Deployment Guide
+
+This guide provides step-by-step instructions for deploying the **D-Sampada (Cognix)** asset tracking application in an air-gapped / offline environment.
+
+---
+
+## 📋 Prerequisites
+
+Before starting, ensure the target machine has the following software installed:
+1. **Docker Desktop** (for Windows / macOS) or **Docker Engine + Docker Compose** (for Linux).
+
+> [!NOTE]
+> Since this is a fully offline-first app, it does not require internet access to fetch fonts, icons, styling frameworks, or external APIs during build or runtime.
+
+---
+
+## 🚀 Step-by-Step Deployment (With Internet Access)
+
+If the target machine is connected to the internet, follow these steps to build and fetch dependencies automatically:
+
+### Step 1: Transfer the Clean Deployment Package
+1. Transfer the clean `cognix_offline_deployment.zip` package (which excludes all junk directories such as `.git`, `node_modules`, `test/`, `backups/`, and `scripts/`) to the target machine.
+2. Extract the archive:
+   ```bash
+   unzip cognix_offline_deployment.zip -d cognix-deployment
+   cd cognix-deployment
+   ```
+
+### Step 2: Build & Start the Container
+Run this command to build the image and start the container:
+```bash
+docker compose up --build -d
+```
+*Docker will connect to the internet, download the base image, pull backend libraries (`npm install`), and compile the application.*
+
+### Step 3: Verify Container Health Check
+Check the container status to ensure it has successfully initialized:
+```bash
+docker compose ps
+```
+Make sure the status flips to **`Up (healthy)`**.
+*If the health check fails to flip to healthy, run `docker compose logs -f` to check the logs. This is usually caused by a port `3000` conflict or `.env` configuration mismatches.*
+
+### Step 4: Configure Secure Production Variables (Optional)
+Once confirmed working, swap out the placeholder values in `.env` (like `JWT_SECRET` and `ADMIN_PASSWORD`) with secure production secrets. 
+
+Restart the container to apply the changes (no rebuild required):
+```bash
+docker compose down && docker compose up -d
+```
+
+---
+
+## 🚀 Step-by-Step Deployment (100% Offline via Pre-built Image)
+
+If the deployment machine is completely disconnected from the internet, you must build the image tarball on your internet-connected development machine first before copying it over.
+
+### Step 0: Build the Image Tarball (On your development machine with internet)
+Run these commands in your project root to build the Docker image and export it to a tar archive. 
+
+If building on a machine with a different architecture than the target machine (e.g. building on an Apple Silicon M-series Mac to run on an Intel/AMD Windows machine), build using `docker buildx` to specify the target platform:
+```bash
+# If target machine is Intel/AMD (x86_64 / amd64):
+docker buildx build --platform linux/amd64 -t cognixasset:local --load .
+
+# If target and dev machine architecture match, you can simply run:
+# docker compose build
+
+# Export the built image to a tarball:
+docker save -o cognixasset_image.tar cognixasset:local
+```
+*This produces the self-contained `cognixasset_image.tar` (~97MB) file containing all Node packages and binaries pre-compiled.*
+
+### Step 1: Transfer Files
+Copy both `cognix_offline_deployment.zip` and the generated `cognixasset_image.tar` to your USB drive and transfer them to the target machine.
+
+### Step 2: Load the Docker Image
+On the target machine, run:
+```bash
+docker load -i cognixasset_image.tar
+```
+
+### Step 3: Extract & Launch
+1. Extract the source files:
+   ```bash
+   unzip cognix_offline_deployment.zip -d cognix-deployment
+   cd cognix-deployment
+   ```
+2. Start the container:
+   ```bash
+   docker compose up -d
+   ```
+   > [!IMPORTANT]
+   > The `--build` flag is intentionally omitted here to prevent Docker Compose from attempting an offline compilation, forcing it instead to use the pre-built `cognixasset:local` image loaded in Step 2.
+3. Run `docker compose ps` to verify it becomes **`Up (healthy)`**.
+
+---
+
+## 🌐 Accessing the Portal
+
+Once started, open a web browser on the host machine and navigate to:
+🔗 **`http://localhost:3000`**
+
+### Default Accounts for Verification:
+You can log in with the following pre-seeded credentials:
+
+| Portal Role | Username | Password | Email |
+| :--- | :--- | :--- | :--- |
+| **Super Admin** | `admin` | `StrongAdminPassword2026!` | `superadmin@dsampada-cabs.org` |
+| **Admin** | `admin1` | `StrongAdminPassword2026!` | `arjun.kumar_admin@dsampada-cabs.org` |
+| **Employee** | `employee1` | `StrongAdminPassword2026!` | `priya.sharma@dsampada-cabs.org` |
+
+---
+
+## 🛠️ Troubleshooting & Management
+
+### How to stop the server:
+```bash
+docker compose down
+```
+
+### How to view logs:
+```bash
+docker compose logs -f
+```
+
+### Resetting the Database:
+To reset the system to a clean state:
+1. Stop the containers: `docker compose down`
+2. Delete the database files: `rm -rf data/*`
+3. Start the containers again: `docker compose up -d` (the app will automatically re-seed a fresh database).
+
+---
+
+## 💻 Windows 11: Fresh Machine Setup Guide (With Internet Access)
+
+Follow this guide if you are deploying the application on a brand-new Windows 11 computer that has never had Docker installed before.
+
+### 1. Prerequisites Check (WSL2)
+First, verify if the Windows Subsystem for Linux (WSL2) is installed. Open **PowerShell** or **Command Prompt** as Administrator and run:
+```powershell
+wsl --status
+```
+If WSL2 is not installed or configured, install it by executing:
+```powershell
+wsl --install
+```
+Once the installation completes, **reboot your computer** to apply the changes.
+
+### 2. Docker Desktop Installation
+1. Download the latest installer from the [Official Docker Desktop Website](https://www.docker.com/products/docker-desktop/).
+2. Run the installer. On the configuration screen, make sure **"Use the WSL 2 based engine"** is checked (do not use Hyper-V).
+3. Once the installation is complete, **reboot your computer**. After booting up, launch Docker Desktop to initialize the setup.
+
+### 3. Verify the Installation Worked
+Confirm that Docker and Docker Compose are running correctly. Open a new PowerShell terminal and run:
+```powershell
+docker --version
+docker compose version
+docker info
+```
+A **healthy** output for `docker info` will display server specifications, CPU/Memory resource constraints, and active runtimes. A **broken/error** output will print an error message stating `error during connect: Server returned CoInitializeSecurity error` or `Cannot connect to the Docker daemon. Is the docker daemon running?`.
+
+### 4. Deploy the Application
+1. Transfer the clean `cognix_offline_deployment.zip` package to your computer and extract it.
+2. Open PowerShell, navigate to the extracted directory, and run:
+   ```powershell
+   docker compose up --build -d
+   ```
+   *Under the hood, this command downloads the Node base image, runs the package installer (`npm install`) inside the container to download all required dependencies, compiles the assets, and starts the container.* **Note: You do NOT need to install Node.js or npm manually on your Windows computer; Docker handles everything inside the container.**
+
+### 5. Verify Deployment
+1. Verify the container status:
+   ```powershell
+   docker compose ps
+   ```
+   The status must display **`Up (healthy)`**.
+2. Open your web browser and go to: **`http://localhost:3000`** to log in using the pre-seeded admin account (`admin` / `StrongAdminPassword2026!`).
+3. If the health check fails to flip to healthy, check the container logs:
+   ```powershell
+   docker compose logs -f
+   ```
+   *The most common cause of failures is a port `3000` conflict with another application running on your Windows computer.*
