@@ -297,6 +297,92 @@ p { margin-bottom: 1em; }
 .delay-4 { animation-delay: 240ms; }
 .delay-5 { animation-delay: 300ms; }
 
+/* Details Modal Styles */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(6, 10, 20, 0.85);
+  backdrop-filter: blur(8px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.modal-overlay.active {
+  display: flex;
+  opacity: 1;
+}
+.modal-content {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px;
+  width: 100%;
+  max-width: 600px;
+  max-height: 85vh;
+  overflow-y: auto;
+  transform: translateY(20px);
+  transition: transform 0.3s ease;
+  position: relative;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.modal-overlay.active .modal-content {
+  transform: translateY(0);
+}
+.modal-close {
+  position: absolute;
+  top: 20px; right: 24px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 24px;
+  transition: color 0.15s;
+}
+.modal-close:hover {
+  color: var(--text-primary);
+}
+.modal-title {
+  font-size: 20px;
+  color: var(--text-primary);
+  margin-bottom: 20px;
+  font-weight: 600;
+  font-family: var(--font-display);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.modal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+  background: var(--bg-raised);
+  padding: 16px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.modal-field-label {
+  font-size: 11px;
+  color: var(--text-disabled);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-family: var(--font-data);
+}
+.modal-field-value {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
 </style>
   <script>
 /**
@@ -721,9 +807,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Category</th>
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Date</th>
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Status</th>
-                {% if user.role != 'employee' %}
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Actions</th>
-                {% endif %}
               </tr>
             </thead>
             <tbody>
@@ -753,25 +837,36 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   {% else %}<span class="badge badge-neutral">{{ r.status | title }}</span>
                   {% endif %}
                 </td>
-                {% if user.role != 'employee' %}
                 <td style="padding:14px 20px;">
-                  {% if r.status == 'pending' %}
-                  <div style="display:flex; gap:8px;">
-                    <form method="POST" action="/requests/{{ r.id }}/approve">
+                  <div style="display:flex; gap:8px; align-items:center;">
+                    <!-- Hidden element to store raw justification securely -->
+                    <div id="justification-data-{{ r.id }}" style="display:none;">{{ r.justification }}</div>
+                    
+                    <button class="btn btn-outline btn-sm" style="padding:4px 12px; font-size:12px; display:inline-flex; align-items:center; gap:4px;"
+                            onclick="showRequestDetails('{{ r.id }}')"
+                            data-req-id="{{ r.id }}"
+                            data-employee-name="{{ r.employee_name }}"
+                            data-department="{{ r.department }}"
+                            data-type="{{ r.request_type }}"
+                            data-category="{{ r.category or '—' }}"
+                            data-date="{{ r.requested_date | datetimefmt if r.requested_date else '—' }}"
+                            data-status="{{ r.status }}">
+                      <i data-lucide="eye" style="width:14px; height:14px;"></i> View
+                    </button>
+                    
+                    {% if user.role != 'employee' and r.status == 'pending' %}
+                    <form method="POST" action="/requests/{{ r.id }}/approve" style="margin:0; display:inline;">
                       <button type="submit" class="btn btn-primary btn-sm" style="padding:4px 12px; font-size:12px;">Approve</button>
                     </form>
-                    <form method="POST" action="/requests/{{ r.id }}/reject">
+                    <form method="POST" action="/requests/{{ r.id }}/reject" style="margin:0; display:inline;">
                       <button type="submit" class="btn" style="padding:4px 12px; font-size:12px; background:rgba(239,68,68,0.1); color:var(--status-critical); border:1px solid rgba(239,68,68,0.3);">Reject</button>
                     </form>
+                    {% endif %}
                   </div>
-                  {% else %}
-                  <span style="font-size:12px; color:var(--text-secondary);">—</span>
-                  {% endif %}
                 </td>
-                {% endif %}
               </tr>
               {% else %}
-              <tr><td colspan="{% if user.role != 'employee' %}7{% else %}6{% endif %}" style="padding:32px; text-align:center; color:var(--text-secondary);">No requests found</td></tr>
+              <tr><td colspan="7" style="padding:32px; text-align:center; color:var(--text-secondary);">No requests found</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -828,6 +923,145 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       el.textContent = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
     }
   })();
+
+  function showRequestDetails(id) {
+    const btn = document.querySelector(`button[data-req-id="${id}"]`);
+    if (!btn) return;
+    
+    const rawJustification = document.getElementById('justification-data-' + id).textContent.trim();
+    const empName = btn.getAttribute('data-employee-name');
+    const dept = btn.getAttribute('data-department');
+    const reqType = btn.getAttribute('data-type');
+    const category = btn.getAttribute('data-category');
+    const date = btn.getAttribute('data-date');
+    const status = btn.getAttribute('data-status');
+    
+    let statusHtml = '';
+    if (status === 'approved') {
+        statusHtml = '<span class="badge badge-active">Approved</span>';
+    } else if (status === 'pending') {
+        statusHtml = '<span class="badge badge-warn">Pending</span>';
+    } else if (status === 'rejected') {
+        statusHtml = '<span class="badge badge-critical">Rejected</span>';
+    } else {
+        statusHtml = `<span class="badge badge-neutral">${status.charAt(0).toUpperCase() + status.slice(1)}</span>`;
+    }
+
+    document.getElementById('modal-req-id').textContent = 'REQ-' + id.substring(0, 8).toUpperCase();
+    document.getElementById('modal-req-type').textContent = reqType;
+    document.getElementById('modal-req-emp').innerHTML = `<strong>${empName}</strong> <span style="color: var(--text-secondary); font-size:12px;">(${dept})</span>`;
+    document.getElementById('modal-req-date').textContent = date;
+    document.getElementById('modal-req-status').innerHTML = statusHtml;
+
+    const detailsContainer = document.getElementById('modal-details-content');
+    detailsContainer.innerHTML = '';
+
+    let parsed = null;
+    try {
+        if (rawJustification.startsWith('{') || rawJustification.startsWith('[')) {
+            parsed = JSON.parse(rawJustification);
+        }
+    } catch (e) {
+        console.error('Failed to parse justification JSON:', e);
+    }
+
+    if (parsed) {
+        let html = '<div style="display:flex; flex-direction:column; gap:16px;">';
+        let fields = {};
+        let titleText = 'Submitted Form Details';
+
+        if (reqType === 'Service Request' && parsed.service_type) {
+            titleText = parsed.service_type;
+            let subDetails = {};
+            try {
+                if (typeof parsed.details === 'string') {
+                    subDetails = JSON.parse(parsed.details);
+                } else if (parsed.details) {
+                    subDetails = parsed.details;
+                }
+            } catch (e) {
+                subDetails = { "Details": parsed.details };
+            }
+            fields = { ...subDetails };
+        } else if (reqType === 'Form Submission') {
+            if (parsed.form_name) {
+                titleText = parsed.form_name;
+            }
+            const { form_name, ...rest } = parsed;
+            fields = rest;
+        } else {
+            fields = parsed;
+        }
+
+        html += `<h4 style="color:var(--accent-amber); font-family:var(--font-display); border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:8px;">${titleText}</h4>`;
+        html += '<table style="width:100%; border-collapse:collapse; font-size:13px;">';
+        
+        for (const [key, val] of Object.entries(fields)) {
+            const formattedKey = key
+                .replace(/_/g, ' ')
+                .replace(/([A-Z])/g, ' $1')
+                .trim()
+                .replace(/^\w/, c => c.toUpperCase());
+            
+            html += `
+                <tr style="border-bottom:1px solid rgba(30,42,69,0.3);">
+                    <td style="padding:10px 0; font-weight:600; color:var(--text-secondary); width:35%; vertical-align:top;">${formattedKey}</td>
+                    <td style="padding:10px 0; color:var(--text-primary); vertical-align:top; font-family:var(--font-data); white-space:pre-wrap;">${val !== null && val !== undefined ? val : '—'}</td>
+                </tr>
+            `;
+        }
+        
+        html += '</table></div>';
+        detailsContainer.innerHTML = html;
+    } else {
+        detailsContainer.innerHTML = `
+            <div style="font-family:var(--font-ui); font-size:14px; line-height:1.6; color:var(--text-primary); white-space:pre-wrap; background:var(--bg-raised); border:1px solid var(--border); padding:16px; border-radius:6px;">
+                ${rawJustification || 'No justification provided.'}
+            </div>
+        `;
+    }
+
+    document.getElementById('details-modal').classList.add('active');
+  }
+
+  function closeDetailsModal() {
+    document.getElementById('details-modal').classList.remove('active');
+  }
 </script>
+
+  <!-- Details Modal -->
+  <div id="details-modal" class="modal-overlay" onclick="if(event.target === this) closeDetailsModal()">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeDetailsModal()">&times;</button>
+      <div class="modal-title">
+        <span>Request Details</span>
+        <span id="modal-req-id" style="font-family: var(--font-data); font-size: 14px; color: var(--accent-amber);">REQ-XXXXXX</span>
+      </div>
+      
+      <div class="modal-grid">
+        <div class="modal-field">
+          <div class="modal-field-label">Request Type</div>
+          <div id="modal-req-type" class="modal-field-value" style="font-weight: 500;">—</div>
+        </div>
+        <div class="modal-field">
+          <div class="modal-field-label">Date Submitted</div>
+          <div id="modal-req-date" class="modal-field-value font-data">—</div>
+        </div>
+        <div class="modal-field" style="grid-column: span 2;">
+          <div class="modal-field-label">Employee</div>
+          <div id="modal-req-emp" class="modal-field-value">—</div>
+        </div>
+        <div class="modal-field">
+          <div class="modal-field-label">Status</div>
+          <div id="modal-req-status" class="modal-field-value">—</div>
+        </div>
+      </div>
+      
+      <div style="margin-bottom: 8px; font-size: 11px; color: var(--text-disabled); text-transform: uppercase; letter-spacing: 0.05em; font-family: var(--font-data);">Form Data / Justification</div>
+      <div id="modal-details-content">
+        <!-- Dynamically loaded content -->
+      </div>
+    </div>
+  </div>
 </body>
 </html>

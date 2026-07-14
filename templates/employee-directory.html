@@ -603,6 +603,20 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       font-size: 13px;
     }
 
+    select.filter-pill {
+      font-size: 13px;
+      color: var(--text-secondary);
+      background-color: transparent;
+      outline: none;
+    }
+    select.filter-pill:focus {
+      border-color: var(--accent-amber);
+    }
+    select.filter-pill option {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
   </style>
 </head>
 <body>
@@ -693,21 +707,40 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             </div>
             
             <div class="filter-pills">
-              <button class="filter-pill">Department <i data-lucide="chevron-down" width="14" height="14"></i></button>
-              <button class="filter-pill">Role <i data-lucide="chevron-down" width="14" height="14"></i></button>
+              <select class="filter-pill" id="dept-filter" style="appearance: none; -webkit-appearance: none; padding-right: 28px; background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2214%22 height=%2214%22 viewBox=%220%22 0 24 24 fill=%22none%22 stroke=%22%237B8DB5%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 class=%22lucide lucide-chevron-down%22><polyline points=%226 9 12 15 18 9%22/></svg>'); background-repeat: no-repeat; background-position: right 8px center; border: 1px solid var(--border); border-radius: 16px; padding: 6px 12px;">
+                <option value="">All Departments</option>
+                <option value="IT">IT</option>
+                <option value="HR">HR</option>
+                <option value="Engineering">Engineering</option>
+                <option value="Finance">Finance</option>
+                <option value="Operations">Operations</option>
+                <option value="Marketing">Marketing</option>
+                <option value="Sales">Sales</option>
+              </select>
+              <select class="filter-pill" id="role-filter" style="appearance: none; -webkit-appearance: none; padding-right: 28px; background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2214%22 height=%2214%22 viewBox=%220%22 0 24 24 fill=%22none%22 stroke=%22%237B8DB5%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22 class=%22lucide lucide-chevron-down%22><polyline points=%226 9 12 15 18 9%22/></svg>'); background-repeat: no-repeat; background-position: right 8px center; border: 1px solid var(--border); border-radius: 16px; padding: 6px 12px;">
+                <option value="">All Roles</option>
+                <option value="super_admin">Super Admin</option>
+                <option value="admin">Admin</option>
+                <option value="employee">Employee</option>
+              </select>
             </div>
           </div>
           
           <div class="view-toggle">
-            <button class="toggle-btn active"><i data-lucide="layout-grid" width="16"></i> Grid View</button>
-            <button class="toggle-btn"><i data-lucide="list" width="16"></i> Table View</button>
+            <button class="toggle-btn active" id="btn-grid-view"><i data-lucide="layout-grid" width="16"></i> Grid View</button>
+            <button class="toggle-btn" id="btn-table-view"><i data-lucide="list" width="16"></i> Table View</button>
           </div>
         </div>
 
         <!-- Employee Grid -->
         <div class="employee-grid">
           {% for e in employees %}
-          <div class="employee-card fade-up delay-2">
+          <div class="employee-card fade-up delay-2"
+               data-name="{{ e.name }}"
+               data-email="{{ e.email }}"
+               data-id="{{ e.id }}"
+               data-dept="{{ e.department }}"
+               data-role="{{ e.role }}">
             <div class="card-top-row">
               <div class="emp-avatar bg-it">{{ e.initials }}</div>
               {% if e.status == 'active' %}<span class="badge badge-active">ACTIVE</span>{% else %}<span class="badge badge-neutral">{{ e.status | upper }}</span>{% endif %}
@@ -724,12 +757,71 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </span>
                 {{ e.assets_count }} assets
               </div>
-              <a href="/employee-profile?id={{ e.id }}" class="view-link">View Profile</a>
+              <div style="display:flex; gap:12px; align-items:center;">
+                <a href="/employee-profile?id={{ e.id }}" class="view-link">View Profile</a>
+                {% if user.role != 'employee' %}
+                <a href="/employees/{{ e.id }}/edit" class="view-link" style="color: var(--accent-amber);">Edit</a>
+                {% endif %}
+              </div>
             </div>
           </div>
           {% else %}
           <div class="card" style="grid-column:1/-1; text-align:center; color:var(--text-secondary);">No employees found</div>
           {% endfor %}
+        </div>
+
+        <!-- Employee Table -->
+        <div class="employee-table-container card fade-up delay-2" style="display:none; padding:0; overflow:hidden;">
+          <table style="width:100%; border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:1px solid var(--border); background:var(--bg-raised);">
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Employee</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">ID</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Role</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Department</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Location</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Assets</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Status</th>
+                <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase; letter-spacing:0.08em;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for e in employees %}
+              <tr class="employee-row" style="border-bottom:1px solid rgba(30,42,69,0.5);"
+                  data-name="{{ e.name }}"
+                  data-email="{{ e.email }}"
+                  data-id="{{ e.id }}"
+                  data-dept="{{ e.department }}"
+                  data-role="{{ e.role }}">
+                <td style="padding:14px 20px;">
+                  <div style="display:flex; align-items:center; gap:12px;">
+                    <div class="emp-avatar bg-it" style="width:32px; height:32px; font-size:12px; margin:0; display:flex; align-items:center; justify-content:center; border-radius:50%;">{{ e.initials }}</div>
+                    <div>
+                      <div style="font-weight:500; font-size:14px; color:var(--text-primary);">{{ e.name }}</div>
+                      <div style="font-size:12px; color:var(--text-secondary);">{{ e.email }}</div>
+                    </div>
+                  </div>
+                </td>
+                <td style="padding:14px 20px; font-family:var(--font-data); font-size:12px; color:var(--text-secondary);">{{ e.id | shortid }}</td>
+                <td style="padding:14px 20px;"><span class="badge badge-neutral" style="font-family:var(--font-data);">{{ e.role | upper }}</span></td>
+                <td style="padding:14px 20px; font-size:13px; color:var(--text-primary);">{{ e.department }}</td>
+                <td style="padding:14px 20px; font-size:13px; color:var(--text-secondary);">{{ e.location }}</td>
+                <td style="padding:14px 20px; font-family:var(--font-data); font-size:13px; color:var(--accent-ice);">{{ e.assets_count }}</td>
+                <td style="padding:14px 20px;">
+                  {% if e.status == 'active' %}<span class="badge badge-active">ACTIVE</span>{% else %}<span class="badge badge-neutral">{{ e.status | upper }}</span>{% endif %}
+                </td>
+                <td style="padding:14px 20px;">
+                  <div style="display:flex; gap:12px; align-items:center;">
+                    <a href="/employee-profile?id={{ e.id }}" class="view-link">View Profile</a>
+                    {% if user.role != 'employee' %}
+                    <a href="/employees/{{ e.id }}/edit" class="view-link" style="color: var(--accent-amber);">Edit</a>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
 
         <!-- Pagination -->
@@ -748,6 +840,99 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
   <script>
     lucide.createIcons();
+
+    // JavaScript for search and filters
+    (function() {
+      const searchInput = document.querySelector('.search-input');
+      const deptFilter = document.getElementById('dept-filter');
+      const roleFilter = document.getElementById('role-filter');
+      
+      const cards = document.querySelectorAll('.employee-card');
+      const rows = document.querySelectorAll('.employee-row');
+      
+      function applyFilters() {
+          const q = searchInput.value.toLowerCase().trim();
+          const dept = deptFilter.value;
+          const role = roleFilter.value;
+          
+          let visibleCount = 0;
+          
+          // Filter Grid Cards
+          cards.forEach(card => {
+              const name = card.getAttribute('data-name') ? card.getAttribute('data-name').toLowerCase() : '';
+              const email = card.getAttribute('data-email') ? card.getAttribute('data-email').toLowerCase() : '';
+              const id = card.getAttribute('data-id') ? card.getAttribute('data-id').toLowerCase() : '';
+              const cDept = card.getAttribute('data-dept') || '';
+              const cRole = card.getAttribute('data-role') || '';
+              
+              const matchesSearch = !q || name.includes(q) || email.includes(q) || id.includes(q);
+              const matchesDept = !dept || cDept === dept;
+              const matchesRole = !role || cRole === role;
+              
+              if (matchesSearch && matchesDept && matchesRole) {
+                  card.style.display = 'block';
+                  visibleCount++;
+              } else {
+                  card.style.display = 'none';
+              }
+          });
+          
+          // Filter Table Rows
+          rows.forEach(row => {
+              const name = row.getAttribute('data-name') ? row.getAttribute('data-name').toLowerCase() : '';
+              const email = row.getAttribute('data-email') ? row.getAttribute('data-email').toLowerCase() : '';
+              const id = row.getAttribute('data-id') ? row.getAttribute('data-id').toLowerCase() : '';
+              const rDept = row.getAttribute('data-dept') || '';
+              const rRole = row.getAttribute('data-role') || '';
+              
+              const matchesSearch = !q || name.includes(q) || email.includes(q) || id.includes(q);
+              const matchesDept = !dept || rDept === dept;
+              const matchesRole = !role || rRole === role;
+              
+              if (matchesSearch && matchesDept && matchesRole) {
+                  row.style.display = 'table-row';
+              } else {
+                  row.style.display = 'none';
+              }
+          });
+          
+          // Update Employee Count subtitle
+          const subtitle = document.querySelector('.page-subtitle');
+          if (subtitle) {
+              subtitle.textContent = `${visibleCount} employees in directory`;
+          }
+          const pagInfo = document.querySelector('.pagination-info');
+          if (pagInfo) {
+              pagInfo.textContent = `Showing ${visibleCount} employees`;
+          }
+      }
+      
+      if (searchInput) searchInput.addEventListener('input', applyFilters);
+      if (deptFilter) deptFilter.addEventListener('change', applyFilters);
+      if (roleFilter) roleFilter.addEventListener('change', applyFilters);
+      
+      // View toggling
+      const btnGridView = document.getElementById('btn-grid-view');
+      const btnTableView = document.getElementById('btn-table-view');
+      const gridContainer = document.querySelector('.employee-grid');
+      const tableContainer = document.querySelector('.employee-table-container');
+      
+      if (btnGridView && btnTableView && gridContainer && tableContainer) {
+          btnGridView.addEventListener('click', () => {
+              btnGridView.classList.add('active');
+              btnTableView.classList.remove('active');
+              gridContainer.style.display = 'grid';
+              tableContainer.style.display = 'none';
+          });
+          
+          btnTableView.addEventListener('click', () => {
+              btnTableView.classList.add('active');
+              btnGridView.classList.remove('active');
+              gridContainer.style.display = 'none';
+              tableContainer.style.display = 'block';
+          });
+      }
+    })();
   </script>
 
 <script>
