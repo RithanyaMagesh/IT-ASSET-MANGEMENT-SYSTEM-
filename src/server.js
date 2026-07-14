@@ -12,7 +12,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
-const { db, initDB, query, get, run, transaction } = require('./db');
+const { db, initDB, query, get, run, transaction, getSchemaWarnings } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
 const xlsx = require('xlsx');
@@ -292,6 +292,7 @@ const requireAuth = async (req, res, next) => {
             employee: req.employee
         };
         res.locals.navStats = await getNavStats(user, req.employee);
+        res.locals.schemaWarnings = getSchemaWarnings();
         next();
     } catch (e) {
         res.clearCookie('token');
@@ -375,26 +376,72 @@ app.get('/login', (req, res) => {
  * Rate-limited by loginLimiter to protect against brute-force attacks.
  */
 app.post('/login', loginLimiter, async (req, res) => {
-    const username = String(req.body.username || '').trim();
+    const identifier = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
-    try {
-        const user = await get(`SELECT * FROM users WHERE username = ?`, [username]);
-        
-        // Supports legacy plain-text passwords and secure bcrypt hashes
-        const passwordMatches = user && (
-            String(user.password || '').startsWith('$2')
-                ? await bcrypt.compare(password, user.password)
-                : password === user.password
-        );
-        if (!passwordMatches) return res.status(401).render('index.html', { error: 'Invalid username or password' });
+    
+    if (!identifier || !password) {
+        return res.status(401).render('index.html', { error: 'Username and password are required' });
+    }
 
-        // Auto-upgrade legacy plaintext passwords to secure bcrypt hashes
-        if (!String(user.password || '').startsWith('$2')) {
-            await run(`UPDATE users SET password = ? WHERE id = ?`, [await bcrypt.hash(password, 12), user.id]);
+    try {
+        // Find all matching users across candidate keys
+        const rows = await query(`
+            SELECT u.*, 
+                   e.employee_no, e.email as emp_email, e.drona_id, e.gov_id, e.pis_pin, e.id as emp_id
+            FROM users u
+            LEFT JOIN employees e ON u.id = e.user_id
+            WHERE u.username = ? 
+               OR e.employee_no = ? 
+               OR e.email = ? 
+               OR e.drona_id = ? 
+               OR e.gov_id = ? 
+               OR e.pis_pin = ?
+        `, [identifier, identifier, identifier, identifier, identifier, identifier]);
+
+        let matchedUser = null;
+
+        if (rows.length > 0) {
+            // Determine priority
+            const priorities = [
+                row => row.username === identifier,
+                row => row.employee_no === identifier,
+                row => row.emp_email === identifier,
+                row => row.drona_id === identifier,
+                row => row.gov_id === identifier,
+                row => row.pis_pin === identifier
+            ];
+
+            for (const check of priorities) {
+                const matches = rows.filter(check);
+                if (matches.length === 1) {
+                    matchedUser = matches[0];
+                    break;
+                } else if (matches.length > 1) {
+                    return res.status(401).render('index.html', { error: 'Multiple matching accounts found. Please contact support.' });
+                }
+            }
+        }
+
+        if (!matchedUser) {
+            return res.status(401).render('index.html', { error: 'Invalid username or password' });
+        }
+
+        // Authenticate
+        const passwordMatches = String(matchedUser.password || '').startsWith('$2')
+            ? await bcrypt.compare(password, matchedUser.password)
+            : password === matchedUser.password;
+
+        if (!passwordMatches) {
+            return res.status(401).render('index.html', { error: 'Invalid username or password' });
+        }
+
+        // Auto-upgrade legacy passwords
+        if (!String(matchedUser.password || '').startsWith('$2')) {
+            await run(`UPDATE users SET password = ? WHERE id = ?`, [await bcrypt.hash(password, 12), matchedUser.id]);
         }
         
-        // Generate a JWT signed cookie with a 24-hour expiration window
-        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
+        // Generate JWT
+        const token = jwt.sign({ id: matchedUser.id, role: matchedUser.role || 'employee' }, JWT_SECRET, { expiresIn: '24h' });
         res.cookie('token', token, {
             httpOnly: true,
             sameSite: 'strict',
@@ -403,6 +450,7 @@ app.post('/login', loginLimiter, async (req, res) => {
         });
         res.redirect('/portal');
     } catch (err) {
+        console.error('Login error:', err);
         res.render('index.html', { error: 'System error' });
     }
 });
@@ -1339,13 +1387,13 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                         normRow[normKey] = row[k];
                     }
 
-                    const rawId = normRow.employeeid || normRow.assetownerplno || normRow.plno;
-                    const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
-                    const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
+                    const rawId = normRow.assetownerplno || normRow.employeeid || normRow.plno;
+                    const rawEmail = normRow.owneremail || normRow.employeeemail || normRow.email;
+                    const rawName = normRow.username || normRow.fullname || normRow.employeename || normRow.assetownername;
 
                     if (rawId) {
                         const idStr = String(rawId).trim();
-                        const emp = await tx.get(`SELECT id FROM employees WHERE id = ?`, [idStr]);
+                        const emp = await tx.get(`SELECT id FROM employees WHERE employee_no = ?`, [idStr]);
                         if (emp) current_owner_id = emp.id;
                     }
 
@@ -1357,16 +1405,15 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
 
                     if (!current_owner_id && rawName) {
                         const nameStr = String(rawName).trim();
-                        if (nameStr.includes('@')) {
-                            const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [nameStr]);
-                            if (emp) current_owner_id = emp.id;
+                        let emps = await tx.query(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
+                        if (!emps || emps.length === 0) {
+                            emps = await tx.query(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
                         }
-                        if (!current_owner_id) {
-                            let emp = await tx.get(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
-                            if (!emp) {
-                                emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
-                            }
-                            if (emp) current_owner_id = emp.id;
+                        
+                        if (emps && emps.length === 1) {
+                            current_owner_id = emps[0].id;
+                        } else if (emps && emps.length > 1) {
+                            throw new Error(`Multiple employees match name/username '${nameStr}'. Cannot resolve deterministically.`);
                         }
                     }
 
@@ -2914,6 +2961,167 @@ app.post('/profile', requireAuth, async (req, res) => {
     } catch(err) {
         res.redirect('/profile?error=' + encodeURIComponent(err.message));
     }
+});
+
+/**
+ * GET /employees/import-template
+ * Generates and downloads a standardized blank Excel template for bulk employee importing.
+ */
+app.get('/employees/import-template', requireAuth, requireAdmin, (req, res) => {
+    const ws_data = [
+        ['employeeId', 'title', 'fullName', 'gender', 'ext', 'dob', 'email', 'mobile', 'pis_pin', 'Group_Number', 'Division_Number', 'DronaId', 'GovId']
+    ];
+    const ws = xlsx.utils.aoa_to_sheet(ws_data);
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, ws, 'Template');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Disposition', 'attachment; filename="employee_import_template.xlsx"');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buf);
+});
+
+/**
+ * POST /employees/import
+ * Processes uploaded Excel worksheets for employee directory sync.
+ * Upserts employees by employee_no (employeeId). Zero mutations to users or passwords.
+ */
+app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_file'), async (req, res) => {
+    if (!req.file || (path.extname(req.file.originalname).toLowerCase() !== '.xlsx' && path.extname(req.file.originalname).toLowerCase() !== '.xls')) {
+        return res.status(400).send('Please upload a valid Excel (.xls/.xlsx) file.');
+    }
+
+    let rows = [];
+    try {
+        const wb = xlsx.read(req.file.buffer, { type: 'buffer', cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        rows = xlsx.utils.sheet_to_json(ws);
+    } catch (err) {
+        return res.status(400).send('Failed to parse Excel file.');
+    }
+
+    let importedCount = 0;
+    let skippedCount = 0;
+    let skippedReasons = [];
+
+    const formatDate = (dateVal) => {
+        if (dateVal instanceof Date && !isNaN(dateVal)) {
+            return dateVal.toISOString().split('T')[0];
+        }
+        return dateVal || null;
+    };
+
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNum = i + 2;
+
+        // Map column names flexibly
+        const normRow = {};
+        for (const k of Object.keys(row)) {
+            normRow[k.toLowerCase().replace(/[\s_-]+/g, '')] = row[k];
+        }
+
+        let employeeId = normRow.employeeid || normRow.employeeno || normRow.plno;
+        let fullName = normRow.fullname || normRow.name || normRow.employeename;
+        let email = normRow.email || normRow.employeeemail;
+        let pis_pin = normRow.pispin;
+        let dronaId = normRow.dronaid;
+        let govId = normRow.govid;
+        let title = normRow.title;
+        let gender = normRow.gender;
+        let ext = normRow.ext;
+        let dob = normRow.dob;
+        let mobile = normRow.mobile || normRow.phone;
+        let group_number = normRow.groupnumber;
+        let division_number = normRow.divisionnumber;
+
+        if (!employeeId || !fullName || !email) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (employeeId, fullName, or email).`);
+            continue;
+        }
+
+        employeeId = String(employeeId).trim();
+        email = String(email).trim();
+
+        try {
+            await transaction(async (tx) => {
+                // Check if email belongs to a different employee_no
+                const existingEmailEmp = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(email) = LOWER(?)`, [email]);
+                if (existingEmailEmp && existingEmailEmp.employee_no && String(existingEmailEmp.employee_no) !== employeeId) {
+                    throw new Error(`Email ${email} is already linked to employee ${existingEmailEmp.employee_no}. Zero mutations applied.`);
+                }
+                
+                // Check if drona_id belongs to a different employee_no
+                if (dronaId) {
+                    const existingDrona = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [String(dronaId).trim()]);
+                    if (existingDrona && existingDrona.employee_no && String(existingDrona.employee_no) !== employeeId) {
+                        throw new Error(`DronaId ${dronaId} is already linked to employee ${existingDrona.employee_no}.`);
+                    }
+                }
+
+                // Check if gov_id belongs to a different employee_no
+                if (govId) {
+                    const existingGov = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(gov_id) = LOWER(?)`, [String(govId).trim()]);
+                    if (existingGov && existingGov.employee_no && String(existingGov.employee_no) !== employeeId) {
+                        throw new Error(`GovId ${govId} is already linked to employee ${existingGov.employee_no}.`);
+                    }
+                }
+
+                const existingEmp = await tx.get(`SELECT id FROM employees WHERE employee_no = ?`, [employeeId]);
+                const id = existingEmp ? existingEmp.id : uuidv4();
+
+                if (existingEmp) {
+                    const updateCols = [
+                        ['name', fullName],
+                        ['email', email]
+                    ];
+                    const optionalFields = [
+                        ['phone', mobile],
+                        ['pis_pin', pis_pin],
+                        ['drona_id', dronaId],
+                        ['gov_id', govId],
+                        ['title', title],
+                        ['gender', gender],
+                        ['ext', ext],
+                        ['dob', formatDate(dob)],
+                        ['group_number', group_number],
+                        ['division_number', division_number]
+                    ];
+
+                    for (const [column, rawValue] of optionalFields) {
+                        const hasValue = rawValue instanceof Date
+                            ? !isNaN(rawValue)
+                            : rawValue !== undefined && rawValue !== null && String(rawValue).trim() !== '';
+                        if (hasValue) {
+                            updateCols.push([column, rawValue instanceof Date ? formatDate(rawValue) : String(rawValue).trim()]);
+                        }
+                    }
+
+                    const setClause = updateCols.map(([column]) => `${column}=?`).join(', ');
+                    const updateParams = updateCols.map(([, value]) => value);
+                    updateParams.push(id);
+
+                    await tx.run(`UPDATE employees SET ${setClause} WHERE id=?`, updateParams);
+                } else {
+                    await tx.run(
+                        `INSERT INTO employees (id, employee_no, name, email, phone, pis_pin, drona_id, gov_id, title, gender, ext, dob, group_number, division_number, department, location)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'Unknown', 'Unknown')`,
+                        [id, employeeId, fullName, email, mobile || null, pis_pin || null, dronaId || null, govId || null, title || null, gender || null, ext || null, formatDate(dob), group_number || null, division_number || null]
+                    );
+                }
+            });
+            importedCount++;
+        } catch (err) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: ${err.message}`);
+        }
+    }
+
+    if (req.headers.referer && req.headers.referer.includes('/employee-directory')) {
+        return res.redirect(`/employee-directory?success=${encodeURIComponent(`Imported ${importedCount} employees. Skipped ${skippedCount}.`)}`);
+    }
+
+    res.send(`Imported ${importedCount} employees. Skipped ${skippedCount}. <br><br> ${skippedReasons.join('<br>')}`);
 });
 
 const ADMIN_ONLY_PAGES = new Set(['reports', 'approvals', 'archive', 'pending-imports', 'transfers', 'warranty-lists', 'asset-assignment', 'employee-directory']);
