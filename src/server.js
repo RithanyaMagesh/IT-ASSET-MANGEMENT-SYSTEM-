@@ -12,58 +12,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
-const { db, initDB, query, get, run, transaction, schemaWarnings } = require('./db');
-const dbEvents = require('./events');
-const multer = require('multer');
-const xlsx = require('xlsx');
-const rateLimit = require('express-rate-limit');
-
-// File upload configuration using Multer in memory
-const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: 5 * 1024 * 1024, files: 1 } // 5MB limit
-});
-const app = express();
-const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const COOKIE_SECURE = process.env.COOKIE_SECURE === '1';
-
-// Setup JWT secret
-let JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET) {
-    if (process.env.NODE_ENV === 'test') {
-        JWT_SECRET = 'development-only-change-me';
-    } else if (process.env.NODE_ENV === 'development') {
-        console.warn('WARNING: Running with a hardcoded insecure JWT_SECRET in development mode. Set JWT_SECRET in environment to suppress this warning.');
-        JWT_SECRET = 'development-only-change-me';
-    }
-}
-
-if (!JWT_SECRET || (process.env.NODE_ENV === 'production' && JWT_SECRET.length < 32)) {
-    throw new Error('JWT_SECRET must contain at least 32 characters when NODE_ENV=production, or be set in other environments (except NODE_ENV=test/development)');
-}
-
-if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
-app.disable('x-powered-by'); // Security hardening: disable Express banner header
-
-// Rate limiter specifically for authentication endpoints to prevent brute-force attacks
-const loginLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes window
-    max: 15,
-require('dotenv').config();
-
-// Ensure a default Node environment if not set
-if (!process.env.NODE_ENV) {
-    process.env.NODE_ENV = 'development';
-}
-
-const express = require('express');
-const nunjucks = require('nunjucks');
-const cookieParser = require('cookie-parser');
-const jwt = require('jsonwebtoken');
-const bcrypt = require('bcrypt');
-const path = require('path');
-const { v4: uuidv4 } = require('uuid');
-const { db, initDB, query, get, run, transaction, schemaWarnings } = require('./db');
+const { db, initDB, query, get, run, transaction } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
 const xlsx = require('xlsx');
@@ -111,12 +60,6 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use('/static', express.static(path.join(__dirname, '../static')));
-
-// Expose DB schema warnings to templates
-app.use((req, res, next) => {
-    res.locals.schemaWarnings = schemaWarnings;
-    next();
-});
 
 // Set standard HTTP security headers (CSP, Frame Options, nosniff, HSTS)
 app.use((req, res, next) => {
@@ -417,6 +360,1711 @@ app.get('/', (req, res) => {
     }
     res.redirect('/login');
 });
+
+/**
+ * GET /login
+ * Renders the login page (index.html), passing any optional query error messages.
+ */
+app.get('/login', (req, res) => {
+    res.render('index.html', { error: req.query.error });
+});
+
+/**
+ * POST /login
+ * Authenticates user, signs JWT cookie, and upgrades legacy passwords to hashed values.
+ * Rate-limited by loginLimiter to protect against brute-force attacks.
+ */
+app.post('/login', loginLimiter, async (req, res) => {
+    const username = String(req.body.username || '').trim();
+    const password = String(req.body.password || '');
+    try {
+        const user = await get(`SELECT * FROM users WHERE username = ?`, [username]);
+        
+        // Supports legacy plain-text passwords and secure bcrypt hashes
+        const passwordMatches = user && (
+            String(user.password || '').startsWith('$2')
+                ? await bcrypt.compare(password, user.password)
+                : password === user.password
+        );
+        if (!passwordMatches) return res.status(401).render('index.html', { error: 'Invalid username or password' });
+
+        // Auto-upgrade legacy plaintext passwords to secure bcrypt hashes
+        if (!String(user.password || '').startsWith('$2')) {
+            await run(`UPDATE users SET password = ? WHERE id = ?`, [await bcrypt.hash(password, 12), user.id]);
+        }
+        
+        // Generate a JWT signed cookie with a 24-hour expiration window
+        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
+        res.cookie('token', token, {
+            httpOnly: true,
+            sameSite: 'strict',
+            secure: COOKIE_SECURE,
+            maxAge: 24 * 60 * 60 * 1000
+        });
+        res.redirect('/portal');
+    } catch (err) {
+        res.render('index.html', { error: 'System error' });
+    }
+});
+
+/**
+ * GET /logout
+ * Clears the auth token cookie and redirects user back to the login screen.
+ */
+app.get('/logout', (req, res) => {
+    res.clearCookie('token');
+    res.redirect('/login');
+});
+
+// ============================================================
+// Server-Sent Events (SSE)
+// ============================================================
+
+/**
+ * GET /api/events
+ * Establishes a persistent SSE connection to stream real-time database modifications to clients.
+ */
+app.get('/api/events', requireAuth, (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+
+    // Callback event listener emitted on DB operations
+    const sendEvent = () => res.write(`data: {"type": "db_changed"}\n\n`);
+    dbEvents.on('db_changed', sendEvent);
+
+    // Keep connection alive with 30s heartbeats
+    const heartbeat = setInterval(() => res.write(`:\n\n`), 30000);
+
+    // Clean up listeners on connection close
+    req.on('close', () => {
+        dbEvents.off('db_changed', sendEvent);
+        clearInterval(heartbeat);
+    });
+});
+
+/**
+ * GET /api/nav-stats
+ * Returns live statistics for navigation badges (total count, maintenance count, etc.) in JSON format.
+ */
+app.get('/api/nav-stats', requireAuth, async (req, res) => {
+    try {
+        const stats = await getNavStats(req.user, req.employee);
+        res.json(stats);
+    } catch (e) {
+        res.status(500).json({error: 'db error'});
+    }
+});
+
+/**
+ * GET /api/health
+ * Simple diagnostic health-check endpoint detailing counts of assets, employees, and process uptime.
+ */
+app.get('/api/health', async (req, res) => {
+    try {
+        const { count: assets } = await get(`SELECT count(*) as count FROM assets`);
+        const { count: employees } = await get(`SELECT count(*) as count FROM employees`);
+        res.json({ status: 'ok', database: 'connected', assets, employees, uptime: process.uptime() });
+    } catch (e) {
+        res.status(500).json({ status: 'error', database: 'disconnected' });
+    }
+});
+
+// ============================================================
+// Employee Portal
+// ============================================================
+app.get('/portal', requireAuth, async (req, res) => {
+    try {
+        const stats = await getNavStats(req.user, req.employee);
+        
+        // Fetch assigned assets for the employee, or all assets for admin/super_admin to show in dropdowns
+        const assignedAssets = req.user.role === 'employee'
+            ? (req.employee ? await query(
+                `SELECT id, asset_tag, brand, model FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
+                [req.employee.id]
+              ) : [])
+            : await query(`SELECT id, asset_tag, brand, model FROM assets ORDER BY asset_tag`);
+
+        console.log("PORTAL GET - User:", req.user.username, "Role:", req.user.role, "Employee:", req.employee, "Assets Count:", assignedAssets.length);
+
+        res.render('employee-portal.html', {
+            user: req.user,
+            employee: req.employee,
+            stats,
+            assignedAssets
+        });
+    } catch (err) {
+        console.error('Error loading portal:', err);
+        res.status(500).send('Error loading portal');
+    }
+});
+
+app.post('/portal/request-service', requireAuth, requireRole(['employee']), async (req, res) => {
+    const { service_type, category, details, priority } = req.body;
+    try {
+        await transaction(async (tx) => {
+            const reqId = uuidv4();
+            const justification = JSON.stringify({ service_type, details });
+            
+            await tx.run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status)
+                 VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Service Request', category, justification]
+            );
+
+            await tx.run(
+                `INSERT INTO approvals (id, request_id, request_type, status)
+                 VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'Service Request']
+            );
+        });
+        res.json({ success: true, message: 'Service request submitted successfully' });
+    } catch (err) {
+        console.error('Error submitting service request:', err);
+        res.status(500).json({ success: false, error: 'Failed to submit request' });
+    }
+});
+
+app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (req, res) => {
+    const { form_name, form_data } = req.body;
+    try {
+        await transaction(async (tx) => {
+            const reqId = uuidv4();
+            const justification = JSON.stringify({ form_name, ...form_data });
+            
+            await tx.run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status)
+                 VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Form Submission', 'Admin', justification]
+            );
+
+            await tx.run(
+                `INSERT INTO approvals (id, request_id, request_type, status)
+                 VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'Form Submission']
+            );
+        });
+        res.json({ success: true, message: 'Form submitted successfully' });
+    } catch (err) {
+        console.error('Error submitting form:', err);
+        res.status(500).json({ success: false, error: 'Failed to submit form' });
+    }
+});
+
+app.get('/portal/services/admin-privilege', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('admin-privilege-form.html', { employee });
+    } catch (err) {
+        console.error('Error rendering admin privilege form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/printer-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('printer-connection.html', { employee });
+    } catch (err) {
+        console.error('Error rendering printer connection form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/internet-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('internet-connection.html', { employee });
+    } catch (err) {
+        console.error('Error rendering internet connection form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/lan-domain-user', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('lan-domain-user.html', { employee });
+    } catch (err) {
+        console.error('Error rendering LAN Domain User form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/new-lan-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('new-lan-connection.html', { employee });
+    } catch (err) {
+        console.error('Error rendering new LAN connection form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/share-folder-access', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('share-folder-access.html', { employee });
+    } catch (err) {
+        console.error('Error rendering share folder access form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/drona-password-reset', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('drona-password-reset.html', { employee });
+    } catch (err) {
+        console.error('Error rendering DRONA password reset form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/usb-cd-dvd-access', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('usb-cd-dvd-access.html', { employee });
+    } catch (err) {
+        console.error('Error rendering USB/CD/DVD access form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/change-pc-room-building', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('change-pc-room-building.html', { employee });
+    } catch (err) {
+        console.error('Error rendering Change of PC/Room/Building form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+app.get('/portal/services/cog-user-account-creation', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
+        if (!employee) {
+            return res.status(404).send('Employee profile not found. Please contact administration.');
+        }
+        res.render('cog-user-account-creation.html', { employee });
+    } catch (err) {
+        console.error('Error rendering COG user account creation form:', err);
+        res.status(500).send('Server Error');
+    }
+});
+
+// ============================================================
+// Dashboard
+// ============================================================
+
+/**
+ * GET /dashboard
+ * Acts as a router route that redirects authenticated users to their specific dashboard based on role.
+ */
+app.get('/dashboard', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') {
+        return res.redirect('/portal');
+    } else if (req.user.role === 'admin') {
+        return res.redirect('/admin/assets');
+    } else if (req.user.role === 'super_admin') {
+        return res.redirect('/superadmin/assets');
+    }
+    res.redirect('/portal');
+});
+
+/**
+ * GET /employee/assets
+ * Renders the dashboard page containing information about assets owned/assigned to the logged-in employee.
+ */
+app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, res) => {
+    try {
+        const emp_id = req.employee.id || 'none';
+        
+        // Retrieve assets owned by this specific employee
+        const my_assets = await getEmployeeAssets(emp_id);
+        
+        // Fetch request count statistics (aggregating normal requests and pending Excel imports)
+        const assetRequestRows = await query(
+            `SELECT status, count(*) as count
+             FROM requests
+             WHERE employee_id = ?
+             GROUP BY status`,
+            [emp_id]
+        );
+        const asset_request_counts = { pending: 0, approved: 0, rejected: 0 };
+        assetRequestRows.forEach(row => {
+            if (row.status in asset_request_counts) asset_request_counts[row.status] = row.count;
+        });
+
+        // Fetch transfer count statistics
+        const transferRequestRows = await query(
+            `SELECT status, count(*) as count
+             FROM transfers
+             WHERE requested_by = ? OR from_employee_id = ? OR to_employee_id = ?
+             GROUP BY status`,
+            [req.user.id, emp_id, emp_id]
+        );
+        const transfer_request_counts = { pending: 0, approved: 0, rejected: 0 };
+        transferRequestRows.forEach(row => {
+            if (row.status === 'completed') {
+                transfer_request_counts.approved += row.count;
+            } else if (row.status in transfer_request_counts) {
+                transfer_request_counts[row.status] = row.count;
+            }
+        });
+
+        const pending_requests = asset_request_counts.pending;
+        
+        // Get recent requests and maintenance reports raised by the employee
+        const my_requests = await query(`
+            SELECT * FROM requests WHERE employee_id = ? ORDER BY requested_date DESC LIMIT 5
+        `, [emp_id]);
+        
+        const my_issues = await query(`
+            SELECT m.*, a.asset_tag FROM maintenance m JOIN assets a ON m.asset_id = a.id
+            WHERE m.reported_by = ? ORDER BY m.reported_date DESC LIMIT 5
+        `, [req.user.id]);
+
+        return res.render('employee-dashboard.html', {
+            employee: req.user,
+            my_assets,
+            my_requests,
+            my_issues,
+            stats: {
+                total_assets: my_assets.length,
+                pending_requests
+            },
+            asset_request_counts,
+            transfer_request_counts
+        });
+    } catch (err) {
+        console.error('Error loading employee assets:', err);
+        res.status(500).send('Error loading employee assets');
+    }
+});
+
+/**
+ * GET /admin/assets
+ * Renders the dashboard page containing overview stats of all active assets for admins.
+ */
+app.get('/admin/assets', requireAuth, requireRole(['admin']), async (req, res) => {
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
+
+        const recent_assets = await query(`
+            SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+            FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')
+            ORDER BY a.created_at DESC LIMIT 5
+        `);
+        const recent_requests = await query(`
+            SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+            FROM requests r JOIN employees e ON r.employee_id = e.id
+            WHERE r.status = 'pending'
+            ORDER BY r.requested_date DESC LIMIT 5
+        `);
+
+        // Fetch department representation stats for visualization
+        const department_stats_raw = await query(`
+            SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 5
+        `);
+        let max_dept_value = 0;
+        for (let d of department_stats_raw) {
+            if (d.value > max_dept_value) max_dept_value = d.value;
+        }
+        const department_stats = department_stats_raw.map(d => ({
+            ...d,
+            percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
+        }));
+
+        // Fetch category counts and assign chart-color styling percentages
+        const category_stats_raw = await query(`
+            SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 6
+        `);
+        const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
+        let current_percent_sum = 0;
+        const category_stats = category_stats_raw.map((c, i) => {
+            let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
+            let start_pct = current_percent_sum;
+            current_percent_sum += pct;
+            return {
+                ...c,
+                color: colors[i % colors.length],
+                percent: pct,
+                start_pct: start_pct,
+                end_pct: current_percent_sum
+            };
+        });
+
+        res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
+    } catch (err) {
+        console.error('Error loading admin dashboard:', err);
+        res.status(500).send('Error loading dashboard');
+    }
+});
+
+/**
+ * GET /superadmin/assets
+ * Renders the dashboard page containing overview stats of all active assets for super_admins.
+ */
+app.get('/superadmin/assets', requireAuth, requireRole(['super_admin']), async (req, res) => {
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
+
+        const recent_assets = await query(`
+            SELECT a.asset_tag, a.brand, a.model, a.status, a.id, e.name as assigned_to_name
+            FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')
+            ORDER BY a.created_at DESC LIMIT 5
+        `);
+        const recent_requests = await query(`
+            SELECT r.id, r.request_type, r.category, r.status, r.requested_date, e.name as employee_name
+            FROM requests r JOIN employees e ON r.employee_id = e.id
+            WHERE r.status = 'pending'
+            ORDER BY r.requested_date DESC LIMIT 5
+        `);
+
+        // Fetch department representation stats for visualization
+        const department_stats_raw = await query(`
+            SELECT CASE WHEN department IS NULL OR department = '' THEN 'Unknown' ELSE department END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 5
+        `);
+        let max_dept_value = 0;
+        for (let d of department_stats_raw) {
+            if (d.value > max_dept_value) max_dept_value = d.value;
+        }
+        const department_stats = department_stats_raw.map(d => ({
+            ...d,
+            percent: max_dept_value > 0 ? Math.round((d.value / max_dept_value) * 100) : 0
+        }));
+
+        // Fetch category counts and assign chart-color styling percentages
+        const category_stats_raw = await query(`
+            SELECT CASE WHEN category IS NULL OR category = '' THEN 'Unknown' ELSE category END as name, count(*) as value
+            FROM assets
+            WHERE status NOT IN ('pending', 'rejected')
+            GROUP BY name
+            ORDER BY value DESC
+            LIMIT 6
+        `);
+        const colors = ['var(--accent-amber)', 'var(--accent-ice)', 'var(--status-warn)', 'var(--status-active)', 'var(--border-glow)', 'var(--text-disabled)'];
+        let current_percent_sum = 0;
+        const category_stats = category_stats_raw.map((c, i) => {
+            let pct = stats.total_assets > 0 ? Math.round((c.value / stats.total_assets) * 100) : 0;
+            let start_pct = current_percent_sum;
+            current_percent_sum += pct;
+            return {
+                ...c,
+                color: colors[i % colors.length],
+                percent: pct,
+                start_pct: start_pct,
+                end_pct: current_percent_sum
+            };
+        });
+
+        res.render('dashboard.html', { stats, recent_assets, recent_requests, department_stats, category_stats });
+    } catch (err) {
+        console.error('Error loading superadmin dashboard:', err);
+        res.status(500).send('Error loading dashboard');
+    }
+});
+
+// ============================================================
+// Inventory & Asset CRUD
+// ============================================================
+
+/**
+ * GET /warranty-lists
+ * Renders list of active assets that have defined, active, or expiring warranties.
+ */
+app.get('/warranty-lists', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
+    try {
+        const user = req.user || res.locals.user;
+        const q = req.query.q || '';
+        const department = req.query.department || '';
+
+        let sql = `
+            SELECT a.id, a.asset_tag, a.brand, a.model, a.department, a.purchase_date,
+                   ${WARRANTY_DATE_EXPR} as warranty_date,
+                   e.name as assigned_to_name,
+                   CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) as days_remaining
+            FROM assets a
+            LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE ${WARRANTY_ENABLED_EXPR}
+              AND a.status NOT IN ('pending', 'rejected')
+        `;
+
+        let params = [];
+        if (q) {
+            sql += " AND (a.asset_tag LIKE ? OR a.model LIKE ? OR e.name LIKE ?)";
+            const term = '%' + q + '%';
+            params.push(term, term, term);
+        }
+        if (department) {
+            sql += " AND a.department = ?";
+            params.push(department);
+        }
+
+        // Default sort: soonest-expiring first
+        sql += ` ORDER BY ${WARRANTY_DATE_EXPR} ASC`;
+
+        const assets = await query(sql, params);
+
+        // Group assets by warranty timing ranges
+        assets.forEach(a => {
+            if (a.days_remaining < 0) {
+                a.warranty_status = 'expired';
+            } else if (a.days_remaining <= 30) {
+                a.warranty_status = 'expiring_soon';
+            } else {
+                a.warranty_status = 'active';
+            }
+        });
+
+        const departments = await query('SELECT DISTINCT department FROM employees WHERE department IS NOT NULL');
+        
+        res.render('warranty-lists.html', {
+            assets,
+            searchQuery: q,
+            selectedDept: department,
+            departments,
+            path: '/warranty-lists',
+            user
+        });
+    } catch (err) {
+        console.error("Error in /warranty-lists:", err);
+        renderError(res, 500, "Server Error", "Could not fetch warranty lists.");
+    }
+});
+
+/**
+ * GET /api/warranty-status
+ * API endpoint to fetch active warranties, filtered by search query and department.
+ */
+app.get('/api/warranty-status', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
+    try {
+        const q = req.query.q || '';
+        const department = req.query.department || '';
+
+        let sql = `
+            SELECT a.id, a.asset_tag, a.brand, a.model, a.department, a.purchase_date,
+                   ${WARRANTY_DATE_EXPR} as warranty_date,
+                   e.name as assigned_to_name,
+                   CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) as days_remaining
+            FROM assets a
+            LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE ${WARRANTY_ENABLED_EXPR}
+              AND a.status NOT IN ('pending', 'rejected')
+        `;
+
+        let params = [];
+        if (q) {
+            sql += " AND (a.asset_tag LIKE ? OR a.model LIKE ? OR e.name LIKE ?)";
+            const term = '%' + q + '%';
+            params.push(term, term, term);
+        }
+        if (department) {
+            sql += " AND a.department = ?";
+            params.push(department);
+        }
+
+        sql += ` ORDER BY ${WARRANTY_DATE_EXPR} ASC`;
+
+        const assets = await query(sql, params);
+        
+        const mappedAssets = assets.map(a => {
+            let status = 'active';
+            if (a.days_remaining < 0) status = 'expired';
+            else if (a.days_remaining <= 30) status = 'expiring_soon';
+            
+            return {
+                id: a.id,
+                asset_tag: a.asset_tag,
+                name: `${a.brand} ${a.model}`,
+                assigned_to_name: a.assigned_to_name || 'Unassigned',
+                department: a.department || '-',
+                purchase_date: a.purchase_date,
+                warranty_date: a.warranty_date,
+                days_remaining: a.days_remaining,
+                status: status
+            };
+        });
+        
+        res.json(mappedAssets);
+    } catch (err) {
+        res.status(500).json({ error: "Internal error" });
+    }
+});
+
+/**
+ * GET /api/dashboard-stats
+ * API endpoint to retrieve all dashboard statistics in JSON format.
+ */
+app.get('/api/dashboard-stats', requireAuth, requireRole(['admin', 'super_admin']), async (req, res) => {
+    try {
+        const stats = {};
+        stats.total_assets    = (await get(`SELECT count(*) as c FROM assets WHERE status NOT IN ('pending', 'rejected')`)).c;
+        stats.assigned        = (await get(`SELECT count(*) as c FROM assets WHERE status='assigned'`)).c;
+        stats.available       = (await get(`SELECT count(*) as c FROM assets WHERE status='available'`)).c;
+        stats.maintenance     = (await get(`SELECT count(*) as c FROM assets WHERE status='maintenance'`)).c;
+        stats.pending_requests= (await get(`SELECT count(*) as c FROM requests WHERE status='pending'`)).c;
+        stats.warranty_expiring = (await get(
+            `SELECT count(*) as c
+             FROM assets a
+             WHERE ${WARRANTY_ENABLED_EXPR}
+               AND a.status NOT IN ('pending', 'rejected')
+               AND CAST(julianday(${WARRANTY_DATE_EXPR}) - julianday('now') AS INTEGER) BETWEEN 0 AND 30`
+        )).c;
+        res.json(stats);
+    } catch (err) {
+        console.error("Error in /api/dashboard-stats:", err);
+        res.status(500).json({ error: "Internal error" });
+    }
+});
+
+/**
+ * GET /inventory
+ * Renders the general IT inventory list. Supports search, category, status, department, and location filtering.
+ * Implements pagination with pageSize = 25. Employees are restricted to viewing only their assigned assets.
+ */
+app.get('/inventory', requireAuth, async (req, res) => {
+    const { search, category, status, department, location } = req.query;
+    const requestedPage = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const pageSize = 25;
+
+    let sql = `
+        SELECT a.*, e.name as assigned_to_name
+        FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+        WHERE a.status NOT IN ('pending', 'rejected')
+    `;
+    const params = [];
+    
+    // Authorization filter: limit results for employee users
+    if (req.user.role === 'employee') {
+        sql += ` AND a.current_owner_id = ?`;
+        params.push(req.employee.id);
+    }
+    if (search) {
+        sql += ` AND (a.brand LIKE ? OR a.model LIKE ? OR a.asset_tag LIKE ?)`;
+        params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (category)   { sql += ` AND a.category = ?`;   params.push(category); }
+    if (status)     { sql += ` AND a.status = ?`;     params.push(status); }
+    if (department) { sql += ` AND a.department = ?`; params.push(department); }
+    if (location)   { sql += ` AND a.location = ?`;   params.push(location); }
+    
+    // Pagination calculation
+    const { count: total } = await get(`SELECT COUNT(*) as count FROM (${sql}) filtered_assets`, params);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(requestedPage, totalPages);
+    sql += ` ORDER BY a.created_at DESC, a.asset_tag DESC LIMIT ? OFFSET ?`;
+    params.push(pageSize, (page - 1) * pageSize);
+
+    const rawAssets = await query(sql, params);
+    const assets = rawAssets.map(a => ({
+        ...a,
+        id: a.id,
+        name: `${a.brand} ${a.model}`,
+        tag: a.asset_tag,
+        category: a.category,
+        status: a.status,
+        department: a.department,
+        location: a.location,
+        assigned_employee: a.assigned_to_name ? { name: a.assigned_to_name } : null
+    }));
+
+    // Fetch filters for sidebar selection dropdowns
+    const categories  = await query(`SELECT DISTINCT category  FROM assets ORDER BY category`);
+    const departments = await query(`SELECT DISTINCT department FROM assets ORDER BY department`);
+    const locations   = await query(`SELECT DISTINCT location   FROM assets ORDER BY location`);
+    
+    const inventoryQuery = new URLSearchParams();
+    for (const [key, value] of Object.entries({ search, category, status, department, location })) {
+        if (value) inventoryQuery.set(key, value);
+    }
+    const pageUrl = (targetPage) => {
+        const nextQuery = new URLSearchParams(inventoryQuery);
+        nextQuery.set('page', String(targetPage));
+        return `/inventory?${nextQuery.toString()}`;
+    };
+
+    res.render('inventory.html', {
+        assets,
+        filters: { search: search || '', category: category || '', status: status || '', department: department || '', location: location || '' },
+        categories,
+        departments,
+        locations,
+        total,
+        page,
+        pageSize,
+        totalPages,
+        previousPageUrl: page > 1 ? pageUrl(page - 1) : null,
+        nextPageUrl: page < totalPages ? pageUrl(page + 1) : null,
+        user: req.user
+    });
+});
+
+/**
+ * GET /inventory/export
+ * Exports inventory records to Excel workbook and triggers direct browser download.
+ */
+app.get('/inventory/export', requireAuth, async (req, res) => {
+    try {
+        let exportSql = `
+            SELECT a.*, e.name as current_owner_name
+            FROM assets a
+            LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status NOT IN ('pending', 'rejected')`;
+        const exportParams = [];
+        if (req.user.role === 'employee') {
+            exportSql += ` AND a.current_owner_id = ?`;
+            exportParams.push(req.employee.id || 'none');
+        }
+        exportSql += ` ORDER BY a.asset_tag ASC`;
+        const assets = await query(exportSql, exportParams);
+
+        if (!assets || assets.length === 0) {
+            return res.status(404).send('No assets found to export.');
+        }
+
+        const headers = ['Asset Tag', 'Brand', 'Model', 'Serial Number', 'Category', 'Department', 'Location', 'Status', 'Current Owner', 'Purchase Date', 'Warranty Date', 'Purchase Cost'];
+        let csvContent = headers.join(',') + '\n';
+
+        assets.forEach(asset => {
+            const row = [
+                asset.asset_tag,
+                asset.brand,
+                asset.model,
+                asset.serial_number,
+                asset.category,
+                asset.department,
+                asset.location,
+                asset.status,
+                asset.current_owner_name || '',
+                asset.purchase_date || '',
+                asset.warranty_date || '',
+                asset.purchase_cost || ''
+            ].map(val => {
+                let str = String(val || '').replace(/"/g, '""').replace(/[\r\n]+/g, ' ');
+                return `"${str}"`;
+            });
+            csvContent += row.join(',') + '\n';
+        });
+
+        res.setHeader('Content-Type', 'text/csv');
+        res.setHeader('Content-Disposition', 'attachment; filename="inventory_assets.csv"');
+        res.send(csvContent);
+    } catch (err) {
+        console.error('Export inventory error:', err);
+        res.status(500).send('Error exporting inventory data');
+    }
+});
+
+
+// ============================================================
+/**
+ * GET /assets/import-template
+ * Generates and downloads a standardized blank Excel template for bulk asset importing.
+ */
+app.get('/assets/import-template', requireAuth, (req, res) => {
+    const ws_data = [
+        ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'system_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
+    ];
+    const ws = xlsx.utils.aoa_to_sheet(ws_data);
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, ws, 'Template');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Disposition', 'attachment; filename="asset_import_template.xlsx"');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buf);
+});
+
+/**
+ * POST /assets/import
+ * Processes uploaded Excel worksheets. Performs data validation on tags/serial numbers, 
+ * maps owners via emails, and stages records into a 'pending' state inside a transaction block.
+ */
+app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req, res) => {
+    if (!req.file || path.extname(req.file.originalname).toLowerCase() !== '.xlsx') {
+        return res.render('assets-new.html', { error: 'Please upload a valid Excel (.xlsx) file.', values: {}, req, importSummary: null });
+    }
+
+    let rows = [];
+    try {
+        const wb = xlsx.read(req.file.buffer, { type: 'buffer', cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        rows = xlsx.utils.sheet_to_json(ws);
+        if (rows.length > 5000) {
+            return res.render('assets-new.html', { error: 'Excel imports are limited to 5,000 rows.', values: {}, req, importSummary: null });
+        }
+    } catch (err) {
+        return res.render('assets-new.html', { error: 'Failed to parse Excel file.', values: {}, req, importSummary: null });
+    }
+
+    let importedCount = 0;
+    let skippedCount = 0;
+    let skippedReasons = [];
+
+    const formatDate = (dateVal) => {
+        if (dateVal instanceof Date && !isNaN(dateVal)) {
+            return dateVal.toISOString().split('T')[0];
+        }
+        return dateVal || null;
+    };
+
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNum = i + 2; // 1 for header, 1 for 0-index
+
+        let { 
+            asset_tag, brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
+            sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+            system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+            network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, owner_email
+        } = row;
+
+        asset_tag = asset_tag ? String(asset_tag).trim() : '';
+        serial_number = serial_number ? String(serial_number).trim() : '';
+
+        // Format dates correctly from Excel serials/JS Dates
+        purchase_date = formatDate(purchase_date);
+        warranty_date = formatDate(warranty_date);
+
+        // Enforce mandatory identifiers
+        if (!asset_tag) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: Missing asset_tag`);
+            continue;
+        }
+
+        if (!serial_number) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (serial_number)`);
+            continue;
+        }
+
+        try {
+            await transaction(async (tx) => {
+                // Check for duplicate asset tags or serial numbers
+                const existingTag = await tx.get(`SELECT id FROM assets WHERE asset_tag = ?`, [asset_tag]);
+                if (existingTag) {
+                    throw new Error(`Asset tag ${asset_tag} already exists`);
+                }
+
+                const existingSerial = await tx.get(`SELECT id FROM assets WHERE serial_number = ?`, [serial_number]);
+                if (existingSerial) {
+                    throw new Error(`Serial number ${serial_number} already exists`);
+                }
+
+                let current_owner_id = null;
+                const source_type = req.user.role === 'employee' ? 'excel_import_employee' : 'excel_import';
+                const justification = req.user.role === 'employee' 
+                    ? `Imported from Excel by employee: ${asset_tag}` 
+                    : `Imported from Excel: ${asset_tag}`;
+
+                if (req.user.role === 'employee') {
+                    current_owner_id = req.employee.id;
+                } else {
+                    // Resolve owner relation via normalized key columns
+                    const normRow = {};
+                    for (const k of Object.keys(row)) {
+                        const normKey = k.toLowerCase().replace(/[\s_-]+/g, '');
+                        normRow[normKey] = row[k];
+                    }
+
+                    const rawId = normRow.employeeid || normRow.assetownerplno || normRow.plno;
+                    const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
+                    const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
+
+                    if (rawId) {
+                        const idStr = String(rawId).trim();
+                        const emp = await tx.get(`SELECT id FROM employees WHERE id = ?`, [idStr]);
+                        if (emp) current_owner_id = emp.id;
+                    }
+
+                    if (!current_owner_id && rawEmail) {
+                        const emailStr = String(rawEmail).trim();
+                        const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [emailStr]);
+                        if (emp) current_owner_id = emp.id;
+                    }
+
+                    if (!current_owner_id && rawName) {
+                        const nameStr = String(rawName).trim();
+                        if (nameStr.includes('@')) {
+                            const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [nameStr]);
+                            if (emp) current_owner_id = emp.id;
+                        }
+                        if (!current_owner_id) {
+                            let emp = await tx.get(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
+                            if (!emp) {
+                                emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
+                            }
+                            if (emp) current_owner_id = emp.id;
+                        }
+                    }
+
+                    if (!current_owner_id) {
+                        skippedReasons.push(`Row ${rowNum} Warning: Owner not resolved for asset ${asset_tag}. Staged as NULL owner.`);
+                    }
+                }
+
+                const id = uuidv4();
+                const { hasWarrantyValue, warrantyExpiryValue } = normalizeWarrantyFields({
+                    hasWarranty: in_warranty_status ? (String(in_warranty_status).trim().toLowerCase() === 'yes' ? 1 : 0) : 0,
+                    warrantyExpiryDate: warranty_date || null,
+                    warranty_date: warranty_date || null,
+                    in_warranty_status: in_warranty_status || ''
+                });
+
+                // Insert into assets staged with 'pending' status
+                await tx.run(
+                    `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
+                    sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                    system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                    network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate, source_type, source_user_id)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?, ?, ?)`,
+                    [id, asset_tag, brand || 'Unknown', model || 'Unknown', serial_number, category || 'Other',
+                     purchase_date || null, warranty_date || null,
+                     parseFloat(purchase_cost) || 0, department || 'Unknown', location || 'Unknown', 'pending',
+                     sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                     system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                     network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue, source_type, req.user.id]
+                );
+
+                if (current_owner_id) {
+                    const reqId = uuidv4();
+                    await tx.run(
+                        `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id)
+                         VALUES (?, ?, 'Excel Import', ?, ?, 'pending', ?)`,
+                        [reqId, current_owner_id, category || 'Other', justification, id]
+                    );
+                    await tx.run(
+                        `INSERT INTO approvals (id, request_id, request_type, status)
+                         VALUES (?, ?, 'Excel Import', 'pending')`,
+                        [uuidv4(), reqId]
+                    );
+                }
+
+                await tx.run(
+                    `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                    [uuidv4(), id, 'Imported', `Asset ${asset_tag} imported from Excel.`, req.user.id]
+                );
+            });
+            importedCount++;
+        } catch (err) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: ${err.message}`);
+        }
+    }
+
+    if (req.headers.referer && req.headers.referer.includes('/portal')) {
+        return res.redirect(`/portal?success=${encodeURIComponent(`Imported ${importedCount} assets. Skipped ${skippedCount}.`)}`);
+    }
+
+    res.render('assets-new.html', { 
+        error: null, 
+        values: {}, 
+        req, 
+        importSummary: { importedCount, skippedCount, skippedReasons }
+    });
+});
+
+/**
+ * GET /pending-imports
+ * Renders the dashboard page containing staged bulk asset imports awaiting approval.
+ */
+app.get('/pending-imports', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const assets = await query(`
+            SELECT a.*, e.name as assigned_to_name
+            FROM assets a
+            LEFT JOIN employees e ON a.current_owner_id = e.id
+            WHERE a.status = 'pending'
+            ORDER BY a.purchase_date DESC
+        `);
+        res.render('pending-imports.html', { req, user: req.user, assets, activePage: 'pending-imports' });
+    } catch (err) {
+        console.error('Error fetching pending imports:', err);
+        res.render('error.html', { message: 'Internal Server Error' });
+    }
+});
+
+/**
+ * POST /pending-imports/:id/approve
+ * Approves a single staged asset import. Transitions status to 'assigned' or 'available' and writes to audit log.
+ */
+app.post('/pending-imports/:id/approve', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ? AND status = 'pending'`, [req.params.id]);
+            if (!asset) return;
+
+            const newStatus = asset.current_owner_id ? 'assigned' : 'available';
+            await tx.run(
+                `UPDATE assets SET status = ? WHERE id = ?`,
+                [newStatus, asset.id]
+            );
+
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), asset.id, 'Import Approved', 'Excel import was approved by admin.', req.user.id]
+            );
+
+            if (asset.current_owner_id) {
+                const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                if (!reqRow) {
+                    const reqId = uuidv4();
+                    await tx.run(
+                        `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id, decided_by, decision_date)
+                         VALUES (?, ?, 'Excel Import', ?, ?, 'approved', ?, ?, CURRENT_TIMESTAMP)`,
+                        [reqId, asset.current_owner_id, asset.category || 'Other', `Imported from Excel: ${asset.asset_tag}`, asset.id, req.user.id]
+                    );
+                    await tx.run(
+                        `INSERT INTO approvals (id, request_id, request_type, status, decided_by, decided_date)
+                         VALUES (?, ?, 'Excel Import', 'approved', ?, CURRENT_TIMESTAMP)`,
+                        [uuidv4(), reqId, req.user.id]
+                    );
+                } else {
+                    await tx.run(
+                        `UPDATE requests 
+                         SET status = 'approved', decided_by = ?, decision_date = CURRENT_TIMESTAMP
+                         WHERE id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                    await tx.run(
+                        `UPDATE approvals
+                         SET status = 'approved', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                         WHERE request_id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                }
+            }
+        });
+        res.redirect('/pending-imports');
+    } catch (err) {
+        console.error('Error approving import:', err);
+        res.render('error.html', { message: 'Internal Server Error' });
+    }
+});
+
+/**
+ * POST /pending-imports/:id/reject
+ * Rejects a single staged asset import. Deletes records from assets & history and archives details.
+ */
+app.post('/pending-imports/:id/reject', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ? AND status = 'pending'`, [req.params.id]);
+            if (!asset) return;
+
+            await tx.run(
+                ASSET_ARCHIVE_INSERT_SQL,
+                buildAssetArchiveValues({ ...asset, source_type: asset.source_type || 'excel_import' }, req.user.id, 'Import Rejected by Admin')
+            );
+            await tx.run(`DELETE FROM asset_history WHERE asset_id = ?`, [req.params.id]);
+            
+            if (asset.current_owner_id) {
+                const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                if (reqRow) {
+                    await tx.run(
+                        `UPDATE requests 
+                         SET status = 'rejected', decided_by = ?, decision_date = CURRENT_TIMESTAMP 
+                         WHERE id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                    await tx.run(
+                        `UPDATE approvals
+                         SET status = 'rejected', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                         WHERE request_id = ?`,
+                        [req.user.id, reqRow.id]
+                    );
+                }
+            }
+
+            await tx.run(`DELETE FROM assets WHERE id = ?`, [req.params.id]);
+        });
+        res.redirect('/pending-imports');
+    } catch (err) {
+        console.error('Error rejecting import:', err);
+        res.render('error.html', { message: 'Internal Server Error' });
+    }
+});
+
+/**
+ * POST /pending-imports/approve-all
+ * Bulk approves all staged pending imports currently in the system.
+ */
+app.post('/pending-imports/approve-all', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        await transaction(async (tx) => {
+            const pendingAssets = await tx.query(`SELECT * FROM assets WHERE status = 'pending'`);
+            for (const asset of pendingAssets) {
+                const newStatus = asset.current_owner_id ? 'assigned' : 'available';
+                await tx.run(
+                    `UPDATE assets SET status = ? WHERE id = ?`,
+                    [newStatus, asset.id]
+                );
+                await tx.run(
+                    `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                    [uuidv4(), asset.id, 'Import Approved', 'Excel import was approved by admin (bulk).', req.user.id]
+                );
+
+                if (asset.current_owner_id) {
+                    const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                    if (!reqRow) {
+                        const reqId = uuidv4();
+                        await tx.run(
+                            `INSERT INTO requests (id, employee_id, request_type, category, justification, status, fulfilled_asset_id, decided_by, decision_date)
+                             VALUES (?, ?, 'Excel Import', ?, ?, 'approved', ?, ?, CURRENT_TIMESTAMP)`,
+                            [reqId, asset.current_owner_id, asset.category || 'Other', `Imported from Excel: ${asset.asset_tag}`, asset.id, req.user.id]
+                        );
+                        await tx.run(
+                            `INSERT INTO approvals (id, request_id, request_type, status, decided_by, decided_date)
+                             VALUES (?, ?, 'Excel Import', 'approved', ?, CURRENT_TIMESTAMP)`,
+                            [uuidv4(), reqId, req.user.id]
+                        );
+                    } else {
+                        await tx.run(
+                            `UPDATE requests 
+                             SET status = 'approved', decided_by = ?, decision_date = CURRENT_TIMESTAMP
+                             WHERE id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                        await tx.run(
+                            `UPDATE approvals
+                             SET status = 'approved', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                             WHERE request_id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                    }
+                }
+            }
+        });
+        res.redirect('/pending-imports');
+    } catch (err) {
+        console.error('Error approving all imports:', err);
+        res.render('error.html', { message: 'Internal Server Error' });
+    }
+});
+
+app.post('/pending-imports/reject-all', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        await transaction(async (tx) => {
+            const pendingAssets = await tx.query(`SELECT * FROM assets WHERE status = 'pending'`);
+            for (const asset of pendingAssets) {
+                await tx.run(
+                    ASSET_ARCHIVE_INSERT_SQL,
+                    buildAssetArchiveValues({ ...asset, source_type: asset.source_type || 'excel_import' }, req.user.id, 'Import Rejected by Admin (bulk)')
+                );
+                await tx.run(`DELETE FROM asset_history WHERE asset_id = ?`, [asset.id]);
+                
+                if (asset.current_owner_id) {
+                    const reqRow = await tx.get(`SELECT id FROM requests WHERE fulfilled_asset_id = ?`, [asset.id]);
+                    if (reqRow) {
+                        await tx.run(
+                            `UPDATE requests 
+                             SET status = 'rejected', decided_by = ?, decision_date = CURRENT_TIMESTAMP 
+                             WHERE id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                        await tx.run(
+                            `UPDATE approvals
+                             SET status = 'rejected', decided_by = ?, decided_date = CURRENT_TIMESTAMP
+                             WHERE request_id = ?`,
+                            [req.user.id, reqRow.id]
+                        );
+                    }
+                }
+
+                await tx.run(`DELETE FROM assets WHERE id = ?`, [asset.id]);
+            }
+        });
+        res.redirect('/pending-imports');
+    } catch (err) {
+        console.error('Error rejecting all imports:', err);
+        res.render('error.html', { message: 'Internal Server Error' });
+    }
+});
+
+// Add Asset form
+app.get('/assets/new', requireAuth, (req, res) => {
+    res.render('assets-new.html', { error: null, values: {}, req });
+});
+
+// Create Asset
+app.post('/assets', requireAuth, async (req, res) => {
+    let { 
+        asset_tag, brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
+        sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+        system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+        network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
+        hasWarranty, warrantyExpiryDate
+    } = req.body;
+    
+    asset_tag = asset_tag ? asset_tag.trim() : '';
+    serial_number = serial_number ? serial_number.trim() : '';
+
+    try {
+        if (req.user.role === 'employee') {
+            const justification = req.body.justification;
+            if (!category || !justification) {
+                return res.render('assets-new.html', { error: 'Category and justification are required to submit an asset request.', values: req.body, req });
+            }
+
+            const reqId = uuidv4();
+            const requestDetails = [
+                `Brand: ${brand || 'N/A'}`,
+                `Model: ${model || 'N/A'}`,
+                `Serial: ${serial_number || 'N/A'}`,
+                `Department: ${department || req.employee.department || 'N/A'}`,
+                `Location: ${location || 'N/A'}`,
+                `Usage: ${asset_usage_status || 'N/A'}`,
+                `Warranty: ${in_warranty_status || 'N/A'}`
+            ].join(' | ');
+
+            await run(
+                `INSERT INTO requests (id, employee_id, request_type, category, justification, status) VALUES (?, ?, ?, ?, ?, 'pending')`,
+                [reqId, req.employee.id, 'Asset Request', category, requestDetails]
+            );
+            await run(
+                `INSERT INTO approvals (id, request_id, request_type, status) VALUES (?, ?, ?, 'pending')`,
+                [uuidv4(), reqId, 'Asset Request']
+            );
+            return res.redirect('/requests');
+        }
+
+        if (!brand || !model) {
+            return res.render('assets-new.html', { error: 'Brand and model are required.', values: req.body, req });
+        }
+
+        if (!asset_tag) {
+            const last = await get(`SELECT asset_tag FROM assets WHERE asset_tag LIKE 'AST-%' ORDER BY CAST(SUBSTR(asset_tag, 5) AS INTEGER) DESC LIMIT 1`);
+            let num = last ? parseInt(last.asset_tag.replace('AST-', ''), 10) : 999;
+            if (isNaN(num)) num = 999;
+            asset_tag = `AST-${num + 1}`;
+        } else {
+            const existingTag = await get(`SELECT id FROM assets WHERE asset_tag = ?`, [asset_tag]);
+            if (existingTag) {
+                return res.render('assets-new.html', { error: 'Asset tag already exists. Leave it blank to auto-generate one, or enter a different tag.', values: req.body, req });
+            }
+        }
+        
+        if (serial_number) {
+            const existingSerial = await get(`SELECT id FROM assets WHERE serial_number = ?`, [serial_number]);
+            if (existingSerial) {
+                return res.render('assets-new.html', { error: 'Serial number already exists. Please enter a different serial number.', values: req.body, req });
+            }
+        }
+
+        let current_owner_id = null;
+        if (req.body.owner_email) {
+            const emp = await get(`SELECT id FROM employees WHERE email = ?`, [String(req.body.owner_email).trim()]);
+            if (emp) current_owner_id = emp.id;
+        }
+        if (!current_owner_id && req.body.employee_id) {
+            const emp = await get(`SELECT id FROM employees WHERE id = ?`, [String(req.body.employee_id).trim()]);
+            if (emp) current_owner_id = emp.id;
+        }
+        if (!current_owner_id && user_name) {
+            const emp = await get(`SELECT id FROM employees WHERE name = ?`, [String(user_name).trim()]);
+            if (emp) current_owner_id = emp.id;
+        }
+
+        let final_status = status || 'available';
+        if (current_owner_id && (!status || status === 'available' || status === 'pending')) {
+            final_status = 'assigned';
+        }
+        const { hasWarrantyValue, warrantyExpiryValue } = normalizeWarrantyFields({
+            hasWarranty,
+            warrantyExpiryDate,
+            warranty_date,
+            in_warranty_status
+        });
+
+        const id = uuidv4();
+        
+        await transaction(async (tx) => {
+            await tx.run(
+                `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
+                sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?)`,
+                [id, asset_tag, brand, model, serial_number, category,
+                 purchase_date || null, warranty_date || null,
+                 parseFloat(purchase_cost) || 0, department, location, final_status,
+                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue]
+            );
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), id, 'Added', `Asset ${asset_tag} added to inventory.`, req.user.id]
+            );
+        });
+        res.redirect('/inventory');
+    } catch (err) {
+        console.error('Create asset error:', err.message);
+        let errorMsg = 'Could not create asset. Please check the details and try again.';
+        if (err.message && err.message.includes('assets.asset_tag')) {
+            errorMsg = 'Asset tag already exists. Leave it blank to auto-generate one, or enter a different tag.';
+        } else if (err.message && err.message.includes('assets.serial_number')) {
+            errorMsg = 'Serial number already exists. Please enter a different serial number.';
+        }
+        res.render('assets-new.html', { error: errorMsg, values: req.body, req });
+    }
+});
+// Asset Detail
+app.get('/assets/:id', requireAuth, async (req, res) => {
+    const asset = await get(
+        `SELECT a.*, e.name as assigned_to_name, e.id as assigned_employee_id, e.department as assigned_dept
+         FROM assets a LEFT JOIN employees e ON a.current_owner_id = e.id
+         WHERE a.id = ?`,
+        [req.params.id]
+    );
+    if (!asset) return res.status(404).send('Asset not found');
+    if (req.user.role === 'employee' && asset.current_owner_id !== req.employee.id) {
+        return res.status(403).send('Forbidden');
+    }
+    const history = await query(
+        `SELECT h.*, u.username FROM asset_history h
+         LEFT JOIN users u ON h.created_by = u.id
+         WHERE h.asset_id = ? ORDER BY h.date DESC`,
+        [req.params.id]
+    );
+    res.render('asset-detail.html', { asset, history, user: req.user });
+});
+
+// Edit Asset form
+app.get('/assets/:id/edit', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    const asset = await get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+    if (!asset) return res.status(404).send('Asset not found');
+    res.render('assets-edit.html', { asset, error: null });
+});
+
+// Update Asset
+app.post('/assets/:id/edit', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    const { 
+        brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
+        sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+        system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+        network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege
+    } = req.body;
+    const { hasWarrantyValue, warrantyExpiryValue } = normalizeWarrantyFields({
+        hasWarranty: req.body.hasWarranty,
+        warrantyExpiryDate: req.body.warrantyExpiryDate,
+        warranty_date,
+        in_warranty_status
+    });
+
+    try {
+        await transaction(async (tx) => {
+            await tx.run(
+                `UPDATE assets SET brand=?, model=?, serial_number=?, category=?, department=?, location=?,
+                 purchase_date=?, warranty_date=?, purchase_cost=?, status=?, hasWarranty=?, warrantyExpiryDate=?,
+                 sl_no=?, monitor_make=?, monitor_serial_no=?, asset_owner_pl_no=?, asset_usage_status=?, in_warranty_status=?,
+                 system_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
+                 network_type=?, drona_domain=?, os_version=?, antivirus_status=?, usb_status=?, admin_privilege=?
+                 WHERE id=?`,
+                [brand, model, serial_number, category, department, location,
+                 purchase_date || null, warranty_date || null, parseFloat(purchase_cost) || 0, status, hasWarrantyValue, warrantyExpiryValue,
+                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
+                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
+                 req.params.id]
+            );
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Updated', `Asset details updated by ${req.user.username}.`, req.user.id]
+            );
+        });
+        res.redirect(`/assets/${req.params.id}`);
+    } catch (err) {
+        const asset = await get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+        res.render('assets-edit.html', { asset, error: err.message });
+    }
+});
+// Unassign Asset
+app.post('/assets/:id/unassign', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+            if (!asset) {
+                const err = new Error('Not found');
+                err.statusCode = 404;
+                throw err;
+            }
+            await tx.run(`UPDATE assets SET current_owner_id = NULL, status = 'available' WHERE id = ?`, [req.params.id]);
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Returned', 'Asset unassigned and returned to available pool.', req.user.id]
+            );
+        });
+        res.redirect(`/assets/${req.params.id}`);
+    } catch (err) {
+        if (err.statusCode === 404) return res.status(404).send('Not found');
+        console.error('Unassign error:', err);
+        res.status(500).send('Error unassigning asset');
+    }
+});
+
+// Archive Asset
+app.post('/api/assets/:id/archive', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    const { reason } = req.body;
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+            if (!asset) {
+                const err = new Error('Not found');
+                err.statusCode = 404;
+                throw err;
+            }
+            await tx.run(
+                ASSET_ARCHIVE_INSERT_SQL,
+                buildAssetArchiveValues(asset, req.user.id, reason || 'Manual Archive', asset.status)
+            );
+            await tx.run(`DELETE FROM maintenance WHERE asset_id = ?`, [req.params.id]);
+            await tx.run(`DELETE FROM transfers WHERE asset_id = ?`, [req.params.id]);
+            await tx.run(`UPDATE requests SET fulfilled_asset_id = NULL WHERE fulfilled_asset_id = ?`, [req.params.id]);
+            await tx.run(`DELETE FROM assets WHERE id = ?`, [req.params.id]);
+        });
+        res.redirect('/inventory');
+    } catch (err) {
+        res.status(err.statusCode || 500).send(err.statusCode ? err.message : 'Error archiving asset');
+    }
+});
+
+// Mark as Lost/Stolen
+app.post('/api/assets/:id/lost-stolen', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [req.params.id]);
+            if (!asset) {
+                const err = new Error('Not found');
+                err.statusCode = 404;
+                throw err;
+            }
+            await tx.run(`UPDATE assets SET status = 'lost' WHERE id = ?`, [req.params.id]);
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), req.params.id, 'Status Change', 'Asset marked as Lost/Stolen', req.user.id]
+            );
+        });
+        res.redirect(`/assets/${req.params.id}`);
+    } catch (err) {
+        res.status(err.statusCode || 500).send(err.statusCode ? err.message : 'Error marking asset as lost/stolen');
+    }
+});
+// ============================================================
+// Asset Assignment
+// ============================================================
+app.get('/asset-assignment', requireAuth, requireAdmin, async (req, res) => {
+    const available_assets = await query(
+        `SELECT id, asset_tag, brand, model, category FROM assets WHERE status = 'available' ORDER BY asset_tag`
+    );
+    const employees = await query(
+        `SELECT e.*, (SELECT count(*) FROM assets a WHERE a.current_owner_id = e.id) as assets_count
+         FROM employees e WHERE e.status = 'active' ORDER BY e.name`
+    );
+    const preselect_asset = req.query.asset_id || null;
+    res.render('asset-assignment.html', {
+        available_assets,
+        employees,
+        preselect_asset,
+        error: req.query.error || null,
+        success: req.query.success || null
+    });
+});
+
+app.post('/asset-assignment', requireAuth, async (req, res) => {
+    if (req.user.role === 'employee') return res.status(403).send('Forbidden');
+    const { asset_id, employee_id } = req.body;
+    if (!asset_id || !employee_id) {
+        return res.redirect(`/asset-assignment?error=${encodeURIComponent('Asset and Employee must be selected')}`);
+    }
+    try {
+        await transaction(async (tx) => {
+            const asset = await tx.get(`SELECT * FROM assets WHERE id = ?`, [asset_id]);
+            if (!asset) throw new Error('Asset not found');
+            if (asset.status !== 'available') throw new Error(`Asset is currently "${asset.status}" and cannot be assigned`);
+            const employee = await tx.get(`SELECT * FROM employees WHERE id = ?`, [employee_id]);
+            if (!employee) throw new Error('Employee not found');
+
+            const result = await tx.run(`UPDATE assets SET current_owner_id = ?, status = 'assigned' WHERE id = ? AND status = 'available'`, [employee_id, asset_id]);
+            if (result.changes === 0) {
+                throw new Error('Asset is no longer available — it may have just been assigned by another request.');
+            }
+            await tx.run(
+                `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) VALUES (?,?,?,?,?)`,
+                [uuidv4(), asset_id, 'Assigned', `Assigned to ${employee.name}.`, req.user.id]
+            );
+            await tx.run(
+                `INSERT INTO transfers (id, asset_id, from_employee_id, to_employee_id, requested_by, approved_by, status, notes) VALUES (?,?,?,?,?,?,?,?)`,
+                [uuidv4(), asset_id, null, employee_id, req.user.id, req.user.id, 'completed', `Initial assignment to ${employee.name}`]
+            );
+        });
+        res.redirect('/inventory?success=Asset+assigned+successfully');
+    } catch (err) {
+        res.redirect(`/asset-assignment?asset_id=${asset_id || ''}&error=${encodeURIComponent(err.message)}`);
+    }
+});
+
+// ============================================================
+// Employees
+// ============================================================
+async function getManagers() {
+    return await query(`
+        SELECT e.id, e.name, e.department
+        FROM employees e
+        JOIN users u ON e.user_id = u.id
+        WHERE u.role IN ('admin', 'super_admin')
+        ORDER BY e.name ASC
+    `);
+}
+
+app.get('/employees/new', requireAuth, requireAdmin, async (req, res) => {
+    try {
+        const managers = await getManagers();
+        res.render('add-user.html', { error: null, managers });
+    } catch (err) {
+        console.error('Error fetching managers:', err);
+        res.render('add-user.html', { error: 'Failed to load managers', managers: [] });
+    }
+});
+
+app.get('/users/new', requireAuth, requireAdmin, (req, res) => {
+    res.redirect('/employees/new');
+});
+
+app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
+    let { name, email, department, role, location, phone, designation, join_date, manager_id } = req.body;
+    location = location || "Head Office";
+    try {
+        const managers = await getManagers();
+        if (!name || !email || !department || !role) {
+            return res.render('add-user.html', { error: 'Please fill all mandatory fields', managers });
+        }
+        if (!['employee', 'admin'].includes(role) || (role === 'admin' && req.user.role !== 'super_admin')) {
+            return res.status(403).render('add-user.html', { error: 'You cannot create a user with that role', managers });
+        }
+        
+        // Ensure email isn't used
+        const existingEmp = await get(`SELECT id FROM employees WHERE email = ?`, [email]);
+        if (existingEmp) return res.render('add-user.html', { error: 'Email already exists', managers });
+        
+        // The username will just be the prefix of email
+        const username = email.split('@')[0];
+        
+        // See if username is taken, append counter if so
+        let finalUsername = username;
+        let existingUser = await get(`SELECT id FROM users WHERE username = ?`, [finalUsername]);
+        let counter = 1;
+        while (existingUser) {
+            finalUsername = username + counter;
+            existingUser = await get(`SELECT id FROM users WHERE username = ?`, [finalUsername]);
+            counter++;
+        }
+
+        const user_id = uuidv4();
+        const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+        const temporaryPassword = process.env.DEFAULT_USER_PASSWORD || (isDevOrTest ? 'Welcome123!' : null);
+        if (!temporaryPassword) {
+            throw new Error('DEFAULT_USER_PASSWORD environment variable must be set in production/non-dev mode.');
+        }
+        const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+        await transaction(async (tx) => {
+            await tx.run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
+            
+            const emp_id = uuidv4();
+            await tx.run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+                      [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+        });
+                  
+        res.redirect('/employees');
+    } catch (err) {
+        const managers = await getManagers().catch(() => []);
+        res.render('add-user.html', { error: err.message, managers });
+    }
+});
+
+app.get('/employees', requireAuth, requireAdmin, async (req, res) => {
+    const rows = await query(
+        `SELECT e.*, u.role, (SELECT count(*) FROM assets a WHERE a.current_owner_id = e.id) as assets_count
+         FROM employees e
+         LEFT JOIN users u ON e.user_id = u.id
+         ORDER BY e.name ASC`
     );
     const employees = rows.map((employee) => ({
         ...employee,
@@ -429,7 +2077,7 @@ app.get('/', (req, res) => {
             .join('')
             .toUpperCase() || '?'
     }));
-    res.render('employee-directory.html', { employees, req });
+    res.render('employee-directory.html', { employees });
 });
 
 app.get('/employee-profile', requireAuth, async (req, res) => {
