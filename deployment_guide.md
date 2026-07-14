@@ -86,28 +86,30 @@ docker save -o cognixasset_image.tar cognixasset:local
 ```
 *This produces the self-contained `cognixasset_image.tar` (~97MB) file containing all Node packages and binaries pre-compiled.*
 
-### Step 1: Transfer Files
-Copy both `cognix_offline_deployment.zip` and the generated `cognixasset_image.tar` to your USB drive and transfer them to the target machine.
-
-### Step 2: Load the Docker Image
-On the target machine, run:
-```bash
-docker load -i cognixasset_image.tar
-```
-
-### Step 3: Extract & Launch
-1. Extract the source files:
+### Step 1: Transfer and Extract the Package
+1. Transfer the single `cognix_offline_deployment.zip` package to the target offline machine.
+2. Extract the archive:
    ```bash
    unzip cognix_offline_deployment.zip -d cognix-deployment
    cd cognix-deployment
    ```
-2. Start the container:
-   ```bash
-   docker compose up -d
-   ```
-   > [!IMPORTANT]
-   > The `--build` flag is intentionally omitted here to prevent Docker Compose from attempting an offline compilation, forcing it instead to use the pre-built `cognixasset:local` image loaded in Step 2.
-3. Run `docker compose ps` to verify it becomes **`Up (healthy)`**.
+
+### Step 2: Load the Docker Image
+Load the image from the extracted tarball that came out of the zip:
+```bash
+docker load -i cognixasset_image.tar
+```
+
+### Step 3: Launch the Container
+Start the container:
+```bash
+docker compose up -d
+```
+> [!IMPORTANT]
+> The `--build` flag is intentionally omitted here to prevent Docker Compose from attempting an offline compilation, forcing it instead to use the pre-built `cognixasset:local` image loaded in Step 2.
+
+### Step 4: Verify
+Run `docker compose ps` to verify it becomes **`Up (healthy)`**.
 
 ---
 
