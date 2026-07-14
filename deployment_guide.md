@@ -198,3 +198,62 @@ A **healthy** output for `docker info` will display server specifications, CPU/M
    docker compose logs -f
    ```
    *The most common cause of failures is a port `3000` conflict with another application running on your Windows computer.*
+
+---
+
+## 🟢 Fresh Native Node.js Setup (No Docker)
+
+Follow this guide if you prefer to run the application natively on the host machine using **Node.js** and **SQLite** without utilizing Docker.
+
+### 1. Prerequisites Check
+Ensure that **Node.js** (version 22 is recommended, version 18+ is required) is installed. Open **PowerShell** (on Windows) or **Terminal** (on macOS/Linux) and run:
+```bash
+node -v
+npm -v
+```
+*If Node.js is not installed, download the installer for your OS from the [Official Node.js Website](https://nodejs.org/) and run it. Reboot your terminal once finished.*
+
+### 2. Extract and Prepare
+1. Transfer the `cognix_offline_deployment.zip` package to the target machine and extract it:
+   ```bash
+   unzip cognix_offline_deployment.zip -d cognix-app
+   cd cognix-app
+   ```
+2. Configure your environment variables. Copy the `.env.example` file to `.env`:
+   ```bash
+   # On Windows PowerShell:
+   Copy-Item .env.example .env
+   
+   # On macOS/Linux:
+   cp .env.example .env
+   ```
+3. Open the `.env` file and replace the placeholder keys with secure values (e.g. update `ADMIN_PASSWORD` and `JWT_SECRET`).
+
+### 3. Install Dependencies
+Install all required Node.js libraries and compile SQLite natively:
+```bash
+npm install --omit=dev
+```
+*Note: This command connects to the internet to download packages such as Express, bcrypt, nunjucks, and xlsx.*
+
+### 4. Launch the Server
+Start the application:
+```bash
+npm start
+```
+*This startup script (`src/start-dev.js`) automatically frees up port 3000 if in use, verifies the database, creates the local SQLite schema if empty, seeds mock assets/users, and boots the HTTP server.*
+
+### 5. Access and Management
+* Open a browser and visit: **`http://localhost:3000`**
+* To stop the server, press `Ctrl + C` in the running terminal.
+* If you ever need to reset the database to its clean seeded state, delete the SQLite files in the root directory and restart:
+  ```bash
+  # Remove local database (On Windows PowerShell)
+  Remove-Item database.sqlite, database.sqlite-shm, database.sqlite-wal -ErrorAction SilentlyContinue
+  
+  # Remove local database (On macOS/Linux)
+  # rm -f database.sqlite database.sqlite-shm database.sqlite-wal
+  
+  # Restart to trigger fresh auto-seeding
+  npm start
+  ```
