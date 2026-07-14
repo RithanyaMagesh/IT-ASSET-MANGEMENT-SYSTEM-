@@ -357,6 +357,7 @@ app.get('/', (req, res) => {
         } catch (err) {
             // invalid token, fall through to render landing page
         }
+    }
     res.redirect('/login');
 });
 
