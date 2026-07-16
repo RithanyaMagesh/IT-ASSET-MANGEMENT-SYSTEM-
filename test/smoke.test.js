@@ -1002,7 +1002,7 @@ test('login fails closed when multiple accounts match the same highest-priority 
     });
     assert.equal(loginRes.status, 401, stderr);
     const html = await loginRes.text();
-    assert.match(html, /Multiple matching accounts found/i);
+    assert.match(html, /Invalid username or password/i, 'collision must return generic auth error, not distinguishing text');
 });
 
 test('admin excel import smart owner mapping validation', async (t) => {

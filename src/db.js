@@ -302,54 +302,62 @@ function initDB() {
                                 }
                             });
                             
-                            db.all("PRAGMA table_info(transfers)", (err, tRows) => {
+                            db.all("PRAGMA table_info(users)", (err, userRows) => {
                                 if (err) return reject(err);
-                                const existingTCols = tRows.map(r => r.name);
-                                if (!existingTCols.includes('transfer_type')) {
-                                    pendingMigrations.push(`ALTER TABLE transfers ADD COLUMN transfer_type TEXT NOT NULL DEFAULT 'admin_initiated'`);
+                                const existingUserCols = userRows.map(r => r.name);
+                                if (!existingUserCols.includes('must_change_password')) {
+                                    pendingMigrations.push(`ALTER TABLE users ADD COLUMN must_change_password INTEGER DEFAULT 0`);
                                 }
-                                db.all("PRAGMA table_info(requests)", (err, requestRows) => {
+                                
+                                db.all("PRAGMA table_info(transfers)", (err, tRows) => {
                                     if (err) return reject(err);
-                                    const existingRequestCols = requestRows.map(r => r.name);
-                                    if (!existingRequestCols.includes('fulfilled_asset_id')) {
-                                        pendingMigrations.push(`ALTER TABLE requests ADD COLUMN fulfilled_asset_id TEXT`);
+                                    const existingTCols = tRows.map(r => r.name);
+                                    if (!existingTCols.includes('transfer_type')) {
+                                        pendingMigrations.push(`ALTER TABLE transfers ADD COLUMN transfer_type TEXT NOT NULL DEFAULT 'admin_initiated'`);
                                     }
-                                    
-                                    const runMigrations = () => {
-                                        if (pendingMigrations.length === 0) return Promise.resolve();
-                                        return new Promise((res, rej) => {
-                                            db.exec(pendingMigrations.join(';'), (migrationErr) => {
-                                                if (migrationErr) rej(migrationErr);
-                                                else res();
-                                            });
-                                        });
-                                    };
-
-                                    runMigrations().then(() => {
-                                        // Conditional Index Creation for employees
-                                        const checkAndCreateIndex = (colName, indexName) => {
+                                    db.all("PRAGMA table_info(requests)", (err, requestRows) => {
+                                        if (err) return reject(err);
+                                        const existingRequestCols = requestRows.map(r => r.name);
+                                        if (!existingRequestCols.includes('fulfilled_asset_id')) {
+                                            pendingMigrations.push(`ALTER TABLE requests ADD COLUMN fulfilled_asset_id TEXT`);
+                                        }
+                                        
+                                        const runMigrations = () => {
+                                            if (pendingMigrations.length === 0) return Promise.resolve();
                                             return new Promise((res, rej) => {
-                                                db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
-                                                    if (err) return rej(err);
-                                                    if (rows && rows.length > 0) {
-                                                        schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
-                                                        res();
-                                                    } else {
-                                                        db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
-                                                            if (err) rej(err);
-                                                            else res();
-                                                        });
-                                                    }
+                                                db.exec(pendingMigrations.join(';'), (migrationErr) => {
+                                                    if (migrationErr) rej(migrationErr);
+                                                    else res();
                                                 });
                                             });
                                         };
-
-                                        Promise.all([
-                                            checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
-                                            checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
-                                            checkAndCreateIndex('gov_id', 'idx_employees_gov_id')
-                                        ]).then(() => resolve()).catch(reject);
-                                    }).catch(reject);
+                                        
+                                        runMigrations().then(() => {
+                                            // Conditional Index Creation for employees
+                                            const checkAndCreateIndex = (colName, indexName) => {
+                                                return new Promise((res, rej) => {
+                                                    db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
+                                                        if (err) return rej(err);
+                                                        if (rows && rows.length > 0) {
+                                                            schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
+                                                            res();
+                                                        } else {
+                                                            db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
+                                                                if (err) rej(err);
+                                                                else res();
+                                                            });
+                                                        }
+                                                    });
+                                                });
+                                            };
+                                            
+                                            Promise.all([
+                                                checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
+                                                checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
+                                                checkAndCreateIndex('gov_id', 'idx_employees_gov_id')
+                                            ]).then(() => resolve()).catch(reject);
+                                        }).catch(reject);
+                                    });
                                 });
                             });
                         });
