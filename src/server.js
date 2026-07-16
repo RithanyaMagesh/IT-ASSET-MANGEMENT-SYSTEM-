@@ -393,16 +393,14 @@ app.post('/login', loginLimiter, async (req, res) => {
         const rows = await query(`
             SELECT u.id, u.username, u.password, u.role, 
                    e.status as emp_status, e.id as emp_id,
-                   e.employee_no, e.email as emp_email, e.drona_id, e.gov_id, e.pis_pin
+                   e.employee_no, e.email as emp_email, e.pis_pin
             FROM users u
             LEFT JOIN employees e ON u.id = e.user_id
             WHERE u.username = ? 
                OR e.employee_no = ? 
                OR e.email = ? 
-               OR e.drona_id = ? 
-               OR e.gov_id = ? 
                OR e.pis_pin = ?
-        `, [identifier, identifier, identifier, identifier, identifier, identifier]);
+        `, [identifier, identifier, identifier, identifier]);
 
         let matchedUser = null;
 
@@ -412,8 +410,6 @@ app.post('/login', loginLimiter, async (req, res) => {
                 row => row.username === identifier,
                 row => row.employee_no === identifier,
                 row => row.emp_email === identifier,
-                row => row.drona_id === identifier,
-                row => row.gov_id === identifier,
                 row => row.pis_pin === identifier
             ];
 
