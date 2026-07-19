@@ -603,7 +603,15 @@ app.get('/portal/services/internet-connection', requireAuth, requireRole(['emplo
         if (!employee) {
             return res.status(404).send('Employee profile not found. Please contact administration.');
         }
-        res.render('internet-connection.html', { employee });
+        let selectedAsset = null;
+        if (req.query.asset_id) {
+            selectedAsset = await get(`SELECT * FROM assets WHERE id = ?`, [req.query.asset_id]);
+        }
+        const assignedAssets = await query(
+            `SELECT id, asset_tag, brand, model, serial_number, location, ip_address, mac_address FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
+            [employee.id]
+        );
+        res.render('internet-connection.html', { employee, selectedAsset, assignedAssets });
     } catch (err) {
         console.error('Error rendering internet connection form:', err);
         res.status(500).send('Server Error');
@@ -629,7 +637,15 @@ app.get('/portal/services/new-lan-connection', requireAuth, requireRole(['employ
         if (!employee) {
             return res.status(404).send('Employee profile not found. Please contact administration.');
         }
-        res.render('new-lan-connection.html', { employee });
+        let selectedAsset = null;
+        if (req.query.asset_id) {
+            selectedAsset = await get(`SELECT * FROM assets WHERE id = ?`, [req.query.asset_id]);
+        }
+        const assignedAssets = await query(
+            `SELECT id, asset_tag, brand, model, serial_number, location, ip_address, mac_address FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
+            [employee.id]
+        );
+        res.render('new-lan-connection.html', { employee, selectedAsset, assignedAssets });
     } catch (err) {
         console.error('Error rendering new LAN connection form:', err);
         res.status(500).send('Server Error');
