@@ -503,7 +503,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       transition: background-color 0.2s;
     }
     
-    .table tbody tr::before {
+    .table tbody tr td:first-child::before {
       content: '';
       position: absolute;
       left: 0;
@@ -518,7 +518,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       background-color: var(--bg-raised);
     }
 
-    .table tbody tr:hover::before {
+    .table tbody tr:hover td:first-child::before {
       background-color: var(--accent-amber);
     }
 

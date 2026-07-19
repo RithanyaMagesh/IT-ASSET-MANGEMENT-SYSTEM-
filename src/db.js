@@ -31,9 +31,9 @@ const db = new sqlite3.Database(dbPath, (err) => {
 function initDB() {
     return new Promise((resolve, reject) => {
         db.serialize(() => {
-            // Enable foreign keys, WAL mode for high concurrency, and busy timeout
+            // Enable foreign keys, busy timeout, and standard journal mode for cross-platform mount compatibility
             db.run('PRAGMA foreign_keys = ON;');
-            db.run('PRAGMA journal_mode = WAL;');
+            db.run('PRAGMA journal_mode = DELETE;');
             db.run('PRAGMA busy_timeout = 5000;');
 
             // 1. Users Table (Handles logins and authorization roles)

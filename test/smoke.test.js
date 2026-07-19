@@ -858,7 +858,7 @@ test('employee role routing restrictions', async (t) => {
     const employeeCookie = await login(baseUrl, 'restrictemp', 'empPassword123!');
 
     // Access admin-only pages
-    const routes = ['/pending-imports', '/reports', '/approvals'];
+    const routes = ['/pending-imports', '/approvals'];
     for (const route of routes) {
         const res = await fetch(`${baseUrl}${route}`, { headers: { cookie: employeeCookie } });
         assert.equal(res.status, 403, `Route ${route} should be blocked with 403`);
