@@ -136,8 +136,18 @@
       transition: bottom 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
       z-index: 2000;
     }
-    .toast-notification.show {
-      bottom: 40px;
+    /* Dynamic Asset Wrapper */
+    .service-asset-wrapper {
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.3s ease, margin 0.3s ease;
+      margin-bottom: 0;
+    }
+    .service-asset-wrapper.visible {
+      max-height: 140px;
+      opacity: 1;
+      margin-bottom: 20px;
     }
   </style>
 </head>
@@ -374,21 +384,10 @@
     <div class="modal-content">
       <button class="modal-close" onclick="closeModal('service-modal')">&times;</button>
       <h2 class="modal-title">Request a Service</h2>
-      <form id="service-form">
+      <form id="service-form" onsubmit="handleServiceFormSubmit(event)">
         <div class="form-group">
           <label>Service Category</label>
-          <select name="category" required onchange="
-            if(this.value === 'Administrator Privilege') { window.location.href = '/portal/services/admin-privilege'; }
-            else if(this.value === 'Printer Connection') { window.location.href = '/portal/services/printer-connection'; }
-            else if(this.value === 'Internet Connection') { window.location.href = '/portal/services/internet-connection'; }
-            else if(this.value === 'LAN Domain User') { window.location.href = '/portal/services/lan-domain-user'; }
-            else if(this.value === 'New LAN Connection') { window.location.href = '/portal/services/new-lan-connection'; }
-            else if(this.value === 'Share Folder Access') { window.location.href = '/portal/services/share-folder-access'; }
-            else if(this.value === 'DRONA Password Reset') { window.location.href = '/portal/services/drona-password-reset'; }
-            else if(this.value === 'USB/CD/DVD Access') { window.location.href = '/portal/services/usb-cd-dvd-access'; }
-            else if(this.value === 'Change PC/Room/Building') { window.location.href = '/portal/services/change-pc-room-building'; }
-            else if(this.value === 'COG User-Account Creation') { window.location.href = '/portal/services/cog-user-account-creation'; }
-          ">
+          <select id="service-category-select" name="category" required onchange="handleServiceCategoryChange(this.value)">
             <option value="">-- Choose Service --</option>
             <option value="Administrator Privilege">Administrator Privilege</option>
             <option value="Printer Connection">Printer Connection</option>
@@ -402,6 +401,20 @@
             <option value="COG User-Account Creation">COG User-Account Creation</option>
           </select>
         </div>
+
+        <!-- Dynamic Select Asset Field -->
+        <div id="service-asset-container" class="form-group service-asset-wrapper">
+          <label>Select Asset <span class="orange-accent">*</span></label>
+          <select id="service-asset-select" name="assetId">
+            <option value="">-- Choose Asset --</option>
+            {% for asset in assignedAssets %}
+            <option value="{{ asset.id }}">{{ asset.asset_tag }} - {{ asset.brand }} {{ asset.model }}</option>
+            {% endfor %}
+          </select>
+          <p id="service-asset-error" class="hidden" style="color: #ef4444; font-size: 13px; margin-top: 6px; font-weight: 500;">Please select an asset before proceeding.</p>
+        </div>
+
+        <button type="submit" id="service-submit-btn" class="btn-submit">Proceed</button>
       </form>
     </div>
   </div>
@@ -450,12 +463,81 @@
       document.getElementById(id).classList.add('active');
     }
     function closeModal(id) {
-      document.getElementById(id).classList.remove('active');
+      const modal = document.getElementById(id);
+      if (modal) modal.classList.remove('active');
+      if (id === 'service-modal') {
+        const form = document.getElementById('service-form');
+        if (form) {
+          form.reset();
+          handleServiceCategoryChange('');
+        }
+      }
     }
     window.onclick = function(event) {
       if (event.target.classList.contains('modal-overlay')) {
-        event.target.classList.remove('active');
+        closeModal(event.target.id);
       }
+    }
+
+    // Dynamic Service Request Asset Selection Handler
+    function handleServiceCategoryChange(category) {
+      const container = document.getElementById('service-asset-container');
+      const assetSelect = document.getElementById('service-asset-select');
+      const errorMsg = document.getElementById('service-asset-error');
+
+      if (errorMsg) errorMsg.classList.add('hidden');
+
+      if (category === 'Internet Connection' || category === 'New LAN Connection') {
+        container.classList.add('visible');
+        assetSelect.required = true;
+      } else {
+        container.classList.remove('visible');
+        assetSelect.value = '';
+        assetSelect.required = false;
+      }
+    }
+
+    function handleServiceFormSubmit(e) {
+      e.preventDefault();
+      const categorySelect = document.getElementById('service-category-select');
+      const category = categorySelect ? categorySelect.value : '';
+      const assetSelect = document.getElementById('service-asset-select');
+      const errorMsg = document.getElementById('service-asset-error');
+
+      if (!category) return;
+
+      const isAssetRequired = (category === 'Internet Connection' || category === 'New LAN Connection');
+
+      if (isAssetRequired) {
+        if (!assetSelect || !assetSelect.value) {
+          if (errorMsg) errorMsg.classList.remove('hidden');
+          if (assetSelect) assetSelect.focus();
+          return;
+        }
+      }
+
+      const routes = {
+        'Administrator Privilege': '/portal/services/admin-privilege',
+        'Printer Connection': '/portal/services/printer-connection',
+        'Internet Connection': '/portal/services/internet-connection',
+        'LAN Domain User': '/portal/services/lan-domain-user',
+        'New LAN Connection': '/portal/services/new-lan-connection',
+        'Share Folder Access': '/portal/services/share-folder-access',
+        'DRONA Password Reset': '/portal/services/drona-password-reset',
+        'USB/CD/DVD Access': '/portal/services/usb-cd-dvd-access',
+        'Change PC/Room/Building': '/portal/services/change-pc-room-building',
+        'COG User-Account Creation': '/portal/services/cog-user-account-creation'
+      };
+
+      let url = routes[category];
+      if (!url) return;
+
+      // Include assetId in payload/query string only when asset was required and selected
+      if (isAssetRequired && assetSelect && assetSelect.value) {
+        url += '?asset_id=' + encodeURIComponent(assetSelect.value);
+      }
+
+      window.location.href = url;
     }
 
     // AJAX Form Submit

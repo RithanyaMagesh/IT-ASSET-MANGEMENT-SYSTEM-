@@ -458,6 +458,25 @@ app.get('/api/nav-stats', requireAuth, async (req, res) => {
 });
 
 /**
+ * GET /api/my-assets
+ * Returns assigned assets for the authenticated employee or all assets for admin/super_admin in JSON.
+ */
+app.get('/api/my-assets', requireAuth, async (req, res) => {
+    try {
+        const assets = req.user.role === 'employee'
+            ? (req.employee ? await query(
+                `SELECT id, asset_tag, brand, model, serial_number, location, ip_address, mac_address FROM assets WHERE current_owner_id = ? AND status = 'assigned'`,
+                [req.employee.id]
+              ) : [])
+            : await query(`SELECT id, asset_tag, brand, model, serial_number, location, ip_address, mac_address FROM assets ORDER BY asset_tag`);
+        res.json({ success: true, assets });
+    } catch (err) {
+        console.error('Error fetching my assets:', err);
+        res.status(500).json({ success: false, error: 'Failed to fetch assets' });
+    }
+});
+
+/**
  * GET /api/health
  * Simple diagnostic health-check endpoint detailing counts of assets, employees, and process uptime.
  */
@@ -2832,15 +2851,7 @@ app.post('/notifications/:id/read', requireAuth, async (req, res) => {
     res.redirect('/notifications');
 });
 
-// ============================================================
-// Reports
-// ============================================================
-app.get('/reports', requireAuth, requireAdmin, async (req, res) => {
-    const statusCounts   = await query(`SELECT status, count(*) as count FROM assets GROUP BY status`);
-    const categoryCounts = await query(`SELECT category, count(*) as count FROM assets GROUP BY category`);
-    const totalCost      = await get(`SELECT sum(purchase_cost) as total FROM assets`);
-    res.render('reports.html', { statusCounts, categoryCounts, totalCost: totalCost.total || 0 });
-});
+
 
 app.get('/archive', requireAuth, requireSuperAdmin, async (req, res) => {
     const archived_assets = await query(`
@@ -2980,7 +2991,7 @@ app.post('/profile', requireAuth, async (req, res) => {
     }
 });
 
-const ADMIN_ONLY_PAGES = new Set(['reports', 'approvals', 'archive', 'pending-imports', 'transfers', 'warranty-lists', 'asset-assignment', 'employee-directory']);
+const ADMIN_ONLY_PAGES = new Set(['approvals', 'archive', 'pending-imports', 'transfers', 'warranty-lists', 'asset-assignment', 'employee-directory']);
 
 app.get('/:page', requireAuth, (req, res) => {
     const page = req.params.page.replace(/\.html$/, '');
