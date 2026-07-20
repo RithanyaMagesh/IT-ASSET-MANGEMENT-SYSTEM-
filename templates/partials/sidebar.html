@@ -116,12 +116,8 @@
           <span>Pending Imports</span>
         </a>
 
-        <div class="nav-section">System</div>
-        <a href="/reports" class="nav-item">
-          <i data-lucide="bar-chart-2"></i>
-          <span>Reports</span>
-        </a>
         {% if user.role == 'super_admin' %}
+          <div class="nav-section">System</div>
           <a href="/archive" class="nav-item">
             <i data-lucide="archive"></i>
             <span>Archive</span>
