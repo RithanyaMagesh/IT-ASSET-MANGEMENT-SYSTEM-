@@ -21,8 +21,15 @@ Depending on the target machine's network connectivity, select the appropriate d
 
 ## 📋 Prerequisites
 
-Before starting, ensure the target machine has the following software installed:
-1. **Docker Desktop** (for Windows / macOS) or **Docker Engine + Docker Compose** (for Linux).
+Before starting, ensure the target machine meets the following requirements:
+1. **Docker & Compose**: Docker Desktop (for Windows / macOS) or Docker Engine + Docker Compose V2 (for Linux). 
+   *   *Note: Docker Compose V2 (which uses the hyphenless `docker compose` command structure) is required. Older V1 versions using `docker-compose` are deprecated and may cause syntax or compatibility issues.*
+2. **Free Port**: Port `3000` must be free and available on the host machine. You can verify if port `3000` is currently occupied by running:
+   *   **Windows**: `netstat -ano | findstr :3000`
+   *   **Linux/macOS**: `lsof -i :3000`
+   *   *If occupied, terminate the conflicting application or see the guide below on changing the hosted port.*
+3. **Data Directory**: A directory named `data/` must exist in the root of the extracted project directory to serve as a persistent storage mount for the SQLite database. Ensure this directory is present before running the containers.
+4. **Firewall Access**: Ensure inbound TCP port `3000` is allowed in the host machine's firewall to allow LAN client devices to access the application.
 
 > [!NOTE]
 > Since this is a fully offline-first app, it does not require internet access to fetch fonts, icons, styling frameworks, or external APIs during build or runtime.
@@ -42,11 +49,20 @@ If the target machine is connected to the internet, follow these steps to build 
    ```
 
 ### Step 2: Build & Start the Container
-Run this command to build the image and start the container:
+If the system has internet access, you can generate/build the Docker image and start the container in a single step:
 ```bash
 docker compose up --build -d
 ```
-*Docker will connect to the internet, download the base image, pull backend libraries (`npm install`), and compile the application.*
+*Docker will connect to the internet, download the base image, install dependencies (`npm install`), and compile the application.*
+
+Alternatively, to build/generate the Docker image separately without starting the container:
+```bash
+docker compose build
+```
+And then start the container:
+```bash
+docker compose up -d
+```
 
 ### Step 3: Verify Container Health Check
 Check the container status to ensure it has successfully initialized:
@@ -54,10 +70,17 @@ Check the container status to ensure it has successfully initialized:
 docker compose ps
 ```
 Make sure the status flips to **`Up (healthy)`**.
+
+> [!NOTE]
+> The container's health status is monitored automatically using a pre-configured `HEALTHCHECK` defined in the project's `Dockerfile`. The health check queries the application's internal API (`/api/health`) every 30 seconds to ensure the Node.js server and SQLite connection are active.
+
 *If the health check fails to flip to healthy, run `docker compose logs -f` to check the logs. This is usually caused by a port `3000` conflict or `.env` configuration mismatches.*
 
-### Step 4: Configure Secure Production Variables (Optional)
-Once confirmed working, swap out the placeholder values in `.env` (like `JWT_SECRET` and `ADMIN_PASSWORD`) with secure production secrets. 
+### Step 4: Configure Secure Production Variables (Mandatory)
+> [!WARNING]
+> **MANDATORY SECURITY ACTION:** Changing the default credentials and configuration secrets (`JWT_SECRET`, `ADMIN_PASSWORD`, etc.) in the `.env` file is **mandatory** for any production or staging environment. Do **not** run the application with the pre-seeded defaults, as these credentials are part of public documentation.
+
+Swap out the placeholder values in `.env` (such as `JWT_SECRET`, `ADMIN_PASSWORD`, and `DEFAULT_USER_PASSWORD`) with secure production secrets.
 
 Restart the container to apply the changes (no rebuild required):
 ```bash
@@ -84,7 +107,10 @@ docker buildx build --platform linux/amd64 -t cognixasset:local --load .
 # Export the built image to a tarball:
 docker save -o cognixasset_image.tar cognixasset:local
 ```
-*This produces the self-contained `cognixasset_image.tar` (~97MB) file containing all Node packages and binaries pre-compiled.*
+> [!IMPORTANT]
+> **IMAGE TAG CONSISTENCY:** Confirm that the image reference name built above (`cognixasset:local`) matches the `image:` configuration key in the `compose.yml` (or `docker-compose.yml`) file. If the `compose.yml` uses a `build:` context block instead of `image: cognixasset:local`, Docker Compose will attempt to rebuild the container during startup, which will fail in an offline environment.
+
+*This produces the self-contained `cognixasset_image.tar` (approx. 100MB) file containing all Node packages and binaries pre-compiled.*
 
 ### Step 1: Transfer and Extract the Package
 1. Transfer the single `cognix_offline_deployment.zip` package to the target offline machine.
@@ -127,6 +153,9 @@ You can log in with the following pre-seeded credentials:
 | **Admin** | `admin1` | `StrongAdminPassword2026!` | `arjun.kumar_admin@dsampada-cabs.org` |
 | **Employee** | `employee1` | `StrongAdminPassword2026!` | `priya.sharma@dsampada-cabs.org` |
 
+> [!CAUTION]
+> These credentials are only meant for initial sandbox verification. Immediately change them by editing the `.env` file and restarting the service.
+
 ---
 
 ## 🛠️ Troubleshooting & Management
@@ -144,7 +173,7 @@ docker compose logs -f
 ### Resetting the Database:
 To reset the system to a clean state:
 1. Stop the containers: `docker compose down`
-2. Delete the database files: `rm -rf data/*`
+2. Delete the database files: `rm -rf data/*` (on a Windows host, delete all files inside the local `data/` folder).
 3. Start the containers again: `docker compose up -d` (the app will automatically re-seed a fresh database).
 
 ---
