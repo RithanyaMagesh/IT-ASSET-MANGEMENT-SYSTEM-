@@ -661,27 +661,35 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:20px; margin-bottom:24px;" class="fade-up delay-2">
           <div class="card">
             <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Employee ID</div>
-            <div style="font-size:14px; font-family:var(--font-data);">{{ employee.employee_no or "—" }}</div>
-          </div>
-          <div class="card">
-            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Title</div>
-            <div style="font-size:14px;">{{ employee.title or "—" }}</div>
+            <div style="font-family:var(--font-data);">{{ employee.employee_no or "—" }}</div>
           </div>
           <div class="card">
             <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Email</div>
-            <div style="font-size:14px;">{{ employee.email or "—" }}</div>
+            <div style="font-size:14px; overflow:hidden; text-overflow:ellipsis;">{{ employee.email }}</div>
           </div>
           <div class="card">
-            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Mobile</div>
-            <div style="font-family:var(--font-data);">{{ employee.mobile or employee.phone or "—" }}</div>
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Phone / Ext</div>
+            <div style="font-family:var(--font-data);">{{ employee.phone or "—" }} {% if employee.ext %} (Ext: {{ employee.ext }}) {% endif %}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Title / Gender</div>
+            <div style="font-family:var(--font-data);">{{ employee.title or "—" }} / {{ employee.gender or "—" }}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">PIS PIN</div>
+            <div style="font-family:var(--font-data);">{{ employee.pis_pin or "—" }}</div>
           </div>
           <div class="card">
             <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Drona ID</div>
-            <div style="font-size:14px; font-family:var(--font-data);">{{ employee.drona_id or "—" }}</div>
+            <div style="font-family:var(--font-data);">{{ employee.drona_id or "—" }}</div>
           </div>
           <div class="card">
             <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Gov ID</div>
-            <div style="font-size:14px; font-family:var(--font-data);">{{ employee.gov_id or "—" }}</div>
+            <div style="font-family:var(--font-data);">{{ employee.gov_id or "—" }}</div>
+          </div>
+          <div class="card">
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Grp / Div</div>
+            <div style="font-family:var(--font-data);">{{ employee.group_number or "—" }} / {{ employee.division_number or "—" }}</div>
           </div>
         </div>
 
