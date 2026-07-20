@@ -65,6 +65,13 @@ function buildImportWorkbookBuffer(assetTag, serialNumber) {
     return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 }
 
+function buildEmployeeWorkbookBuffer(rows) {
+    const workbook = xlsx.utils.book_new();
+    const worksheet = xlsx.utils.json_to_sheet(rows);
+    xlsx.utils.book_append_sheet(workbook, worksheet, 'Employees');
+    return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+}
+
 async function login(baseUrl, username, password) {
     const response = await fetch(`${baseUrl}/login`, {
         method: 'POST',
@@ -87,6 +94,23 @@ async function uploadWorkbook(baseUrl, cookie, buffer) {
         method: 'POST',
         headers: { cookie },
         body: form
+    });
+    assert.equal(response.status, 200);
+    return response.text();
+}
+
+async function uploadEmployeeWorkbook(baseUrl, cookie, buffer) {
+    const form = new FormData();
+    form.append(
+        'excel_file',
+        new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+        'employees.xlsx'
+    );
+    const response = await fetch(`${baseUrl}/employees/import`, {
+        method: 'POST',
+        headers: { cookie },
+        body: form,
+        redirect: 'manual'
     });
     assert.equal(response.status, 200);
     return response.text();
@@ -865,6 +889,122 @@ test('employee role routing restrictions', async (t) => {
     }
 });
 
+test('login role comes from users.role and not employee pis_pin metadata', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixauth-role-source-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 6650 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    const bcrypt = require('bcrypt');
+    const userId = 'role-source-user';
+    const employeeId = 'role-source-employee';
+    const hashedPassword = await bcrypt.hash('empPassword123!', 10);
+
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [userId, 'pinlogin', hashedPassword]);
+    await dbRun(
+        dbPath,
+        `INSERT INTO employees (id, user_id, employee_no, name, email, department, location, status, pis_pin)
+         VALUES (?, ?, 'EMP-ROLE-1', 'Role Source Emp', 'pinlogin@example.com', 'IT', 'Pune', 'active', 'PIN-ROLE-1')`,
+        [employeeId, userId]
+    );
+    await dbRun(dbPath, `CREATE TABLE IF NOT EXISTS role_rules (pis_pin TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin', 'super_admin')))`);    
+    await dbRun(dbPath, `INSERT INTO role_rules (pis_pin, role) VALUES ('PIN-ROLE-1', 'super_admin')`);
+
+    const loginRes = await fetch(`${baseUrl}/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username: 'PIN-ROLE-1', password: 'empPassword123!' }),
+        redirect: 'manual'
+    });
+    assert.equal(loginRes.status, 302, stderr);
+
+    const cookie = loginRes.headers.get('set-cookie');
+    const forbiddenRes = await fetch(`${baseUrl}/archive`, { headers: { cookie }, redirect: 'manual' });
+    assert.equal(forbiddenRes.status, 403, 'users.role should remain the only authorization source');
+});
+
+test('login fails closed when multiple accounts match the same highest-priority identifier', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixauth-ambiguity-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 7150 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    const bcrypt = require('bcrypt');
+    const passwordA = await bcrypt.hash('pwA123456!', 10);
+    const passwordB = await bcrypt.hash('pwB123456!', 10);
+
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES ('amb-user-1', 'alpha', ?, 'employee')`, [passwordA]);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES ('amb-user-2', 'bravo', ?, 'employee')`, [passwordB]);
+    await dbRun(
+        dbPath,
+        `INSERT INTO employees (id, user_id, employee_no, name, email, department, location, status, pis_pin)
+         VALUES ('amb-emp-1', 'amb-user-1', 'EMP-A-1', 'Amb One', 'amb1@example.com', 'IT', 'Pune', 'active', 'PIN-DUP')`
+    );
+    await dbRun(
+        dbPath,
+        `INSERT INTO employees (id, user_id, employee_no, name, email, department, location, status, pis_pin)
+         VALUES ('amb-emp-2', 'amb-user-2', 'EMP-B-1', 'Amb Two', 'amb2@example.com', 'IT', 'Pune', 'active', 'PIN-DUP')`
+    );
+
+    const loginRes = await fetch(`${baseUrl}/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username: 'PIN-DUP', password: 'pwA123456!' }),
+        redirect: 'manual'
+    });
+    assert.equal(loginRes.status, 401, stderr);
+    const html = await loginRes.text();
+    assert.match(html, /Invalid username or password/i, 'collision must return generic auth error, not distinguishing text');
+});
+
 test('admin excel import smart owner mapping validation', async (t) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixasset-admin-import-'));
     const dbPath = path.join(tempDir, 'database.sqlite');
@@ -955,6 +1095,89 @@ test('admin excel import smart owner mapping validation', async (t) => {
 
     const request2 = await dbGet(dbPath, `SELECT * FROM requests WHERE fulfilled_asset_id = ?`, [asset2.id]);
     assert.ok(!request2);
+});
+
+test('employee import preserves optional metadata and does not mutate users auth fields', async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cognixemp-import-preserve-'));
+    const dbPath = path.join(tempDir, 'database.sqlite');
+    const port = 7350 + Math.floor(Math.random() * 500);
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const child = spawn(process.execPath, ['src/server.js'], {
+        cwd: projectRoot,
+        env: {
+            ...process.env,
+            NODE_ENV: 'production',
+            HOST: '127.0.0.1',
+            PORT: String(port),
+            DB_PATH: dbPath,
+            JWT_SECRET: 'test-secret-that-is-long-enough-for-tests',
+            ADMIN_USERNAME: 'testadmin',
+            ADMIN_PASSWORD: 'StrongTestPassword123!'
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    t.after(async () => {
+        if (child.exitCode === null) child.kill('SIGTERM');
+        await new Promise(resolve => child.once('exit', resolve));
+        fs.rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    await waitForHealth(baseUrl, child);
+
+    const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
+    const bcrypt = require('bcrypt');
+    const userId = 'import-user-1';
+    const employeeId = 'import-emp-1';
+    const originalPassword = await bcrypt.hash('StablePassword123!', 10);
+
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'admin')`, [userId, 'importedadmin', originalPassword]);
+    await dbRun(
+        dbPath,
+        `INSERT INTO employees (id, user_id, employee_no, name, email, phone, department, location, status, pis_pin, drona_id, gov_id, title, gender, ext, dob, group_number, division_number)
+         VALUES (?, ?, 'EMP-001', 'Original Name', 'orig@example.com', '9999999999', 'IT', 'Pune', 'active', 'PIN-001', 'DR-001', 'GV-001', 'Lead', 'F', '1234', '1990-01-01', 'G1', 'D1')`,
+        [employeeId, userId]
+    );
+
+    const beforeUser = await dbGet(dbPath, `SELECT password, role FROM users WHERE id = ?`, [userId]);
+    const workbook = buildEmployeeWorkbookBuffer([{
+        employeeId: 'EMP-001',
+        fullName: 'Updated Name',
+        email: 'orig@example.com',
+        mobile: '',
+        pis_pin: '',
+        DronaId: '',
+        GovId: '',
+        title: '',
+        gender: '',
+        ext: '',
+        dob: '',
+        Group_Number: '',
+        Division_Number: ''
+    }]);
+
+    const importRes = await uploadEmployeeWorkbook(baseUrl, adminCookie, workbook);
+    assert.match(importRes, /Imported 1 employees\. Skipped 0/i, stderr);
+
+    const employee = await dbGet(dbPath, `SELECT * FROM employees WHERE id = ?`, [employeeId]);
+    assert.equal(employee.name, 'Updated Name');
+    assert.equal(employee.email, 'orig@example.com');
+    assert.equal(employee.phone, '9999999999');
+    assert.equal(employee.pis_pin, 'PIN-001');
+    assert.equal(employee.drona_id, 'DR-001');
+    assert.equal(employee.gov_id, 'GV-001');
+    assert.equal(employee.title, 'Lead');
+    assert.equal(employee.gender, 'F');
+    assert.equal(employee.ext, '1234');
+    assert.equal(employee.dob, '1990-01-01');
+    assert.equal(employee.group_number, 'G1');
+    assert.equal(employee.division_number, 'D1');
+
+    const afterUser = await dbGet(dbPath, `SELECT password, role FROM users WHERE id = ?`, [userId]);
+    assert.equal(afterUser.password, beforeUser.password);
+    assert.equal(afterUser.role, beforeUser.role);
 });
 
 test('employee maintenance ticket submission E2E flow', async (t) => {

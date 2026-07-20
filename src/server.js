@@ -12,11 +12,15 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const path = require('path');
 const { v4: uuidv4 } = require('uuid');
-const { db, initDB, query, get, run, transaction } = require('./db');
+const crypto = require('crypto');
+const { db, initDB, query, get, run, transaction, getSchemaWarnings } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
 const xlsx = require('xlsx');
 const rateLimit = require('express-rate-limit');
+
+// Pre-computed valid 12-round bcrypt hash for timing-attack mitigation
+const DUMMY_HASH = '$2b$12$WDCxip78m1ypkEYQj6.TUup4VKjrQ0V8m75eWeJrEbOZeHeayhvqe';
 
 // File upload configuration using Multer in memory
 const upload = multer({
@@ -292,6 +296,7 @@ const requireAuth = async (req, res, next) => {
             employee: req.employee
         };
         res.locals.navStats = await getNavStats(user, req.employee);
+        res.locals.schemaWarnings = getSchemaWarnings();
         next();
     } catch (e) {
         res.clearCookie('token');
@@ -375,26 +380,75 @@ app.get('/login', (req, res) => {
  * Rate-limited by loginLimiter to protect against brute-force attacks.
  */
 app.post('/login', loginLimiter, async (req, res) => {
-    const username = String(req.body.username || '').trim();
+    const identifier = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
-    try {
-        const user = await get(`SELECT * FROM users WHERE username = ?`, [username]);
-        
-        // Supports legacy plain-text passwords and secure bcrypt hashes
-        const passwordMatches = user && (
-            String(user.password || '').startsWith('$2')
-                ? await bcrypt.compare(password, user.password)
-                : password === user.password
-        );
-        if (!passwordMatches) return res.status(401).render('index.html', { error: 'Invalid username or password' });
+    
+    // 1. Guard against null/empty identifier (Bad Request)
+    if (!identifier || !password) {
+        return res.status(400).render('index.html', { error: 'Username and password are required' });
+    }
 
-        // Auto-upgrade legacy plaintext passwords to secure bcrypt hashes
-        if (!String(user.password || '').startsWith('$2')) {
-            await run(`UPDATE users SET password = ? WHERE id = ?`, [await bcrypt.hash(password, 12), user.id]);
+    try {
+        // 2. Query only authentication-related fields (PII Minimization)
+        const rows = await query(`
+            SELECT u.id, u.username, u.password, u.role, 
+                   e.status as emp_status, e.id as emp_id,
+                   e.employee_no, e.email as emp_email, e.pis_pin
+            FROM users u
+            LEFT JOIN employees e ON u.id = e.user_id
+            WHERE u.username = ? 
+               OR e.employee_no = ? 
+               OR e.email = ? 
+               OR e.pis_pin = ?
+        `, [identifier, identifier, identifier, identifier]);
+
+        let matchedUser = null;
+
+        if (rows.length > 0) {
+            // 3. Prioritized resolution checks (strict priority order to resolve collision)
+            const priorities = [
+                row => row.username === identifier,
+                row => row.employee_no === identifier,
+                row => row.emp_email === identifier,
+                row => row.pis_pin === identifier
+            ];
+
+            for (const check of priorities) {
+                const matches = rows.filter(check);
+                if (matches.length === 1) {
+                    matchedUser = matches[0];
+                    break;
+                } else if (matches.length > 1) {
+                    console.error(`[security] identifier collision: "${identifier}" matched ${matches.length} accounts at priority tier ${priorities.indexOf(check) + 1}`);
+                    await bcrypt.compare(password, DUMMY_HASH); // maintain timing parity
+                    return res.status(401).render('index.html', { error: 'Invalid username or password' });
+                }
+            }
         }
+
+        if (!matchedUser) {
+            // Prevent timing attacks: perform dummy compare if no user is found
+            await bcrypt.compare(password, DUMMY_HASH);
+            return res.status(401).render('index.html', { error: 'Invalid username or password' });
+        }
+
+        // 4. Verify password FIRST (strictly bcrypt only)
+        const passwordMatches = await bcrypt.compare(password, matchedUser.password);
+
+        if (!passwordMatches) {
+            return res.status(401).render('index.html', { error: 'Invalid username or password' });
+        }
+
+        // 5. Check status ONLY after successful password verification (prevent enumeration)
+        if (matchedUser.emp_id && matchedUser.emp_status !== 'active') {
+            return res.status(401).render('index.html', { error: 'Account is deactivated. Please contact administration.' });
+        }
+
+        // Auto-upgrade legacy passwords - Since we strictly verify bcrypt only, this step is bypassed
+        // or we keep it for any bcrypt rounds upgrade. But matchedUser.password is already bcrypt here.
         
-        // Generate a JWT signed cookie with a 24-hour expiration window
-        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '24h' });
+        // Generate JWT (store only surrogate IDs and roles)
+        const token = jwt.sign({ id: matchedUser.id, role: matchedUser.role || 'employee' }, JWT_SECRET, { expiresIn: '24h' });
         res.cookie('token', token, {
             httpOnly: true,
             sameSite: 'strict',
@@ -403,6 +457,7 @@ app.post('/login', loginLimiter, async (req, res) => {
         });
         res.redirect('/portal');
     } catch (err) {
+        console.error('Login error:', err);
         res.render('index.html', { error: 'System error' });
     }
 });
@@ -1374,13 +1429,13 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                         normRow[normKey] = row[k];
                     }
 
-                    const rawId = normRow.employeeid || normRow.assetownerplno || normRow.plno;
-                    const rawEmail = normRow.employeeemail || normRow.owneremail || normRow.assignedtoemail || normRow.email;
-                    const rawName = normRow.employeename || normRow.username || normRow.ownername || normRow.assignedto || normRow.assetownername;
+                    const rawId = normRow.assetownerplno || normRow.employeeid || normRow.plno;
+                    const rawEmail = normRow.owneremail || normRow.employeeemail || normRow.email;
+                    const rawName = normRow.username || normRow.fullname || normRow.employeename || normRow.assetownername;
 
                     if (rawId) {
                         const idStr = String(rawId).trim();
-                        const emp = await tx.get(`SELECT id FROM employees WHERE id = ?`, [idStr]);
+                        const emp = await tx.get(`SELECT id FROM employees WHERE employee_no = ?`, [idStr]);
                         if (emp) current_owner_id = emp.id;
                     }
 
@@ -1392,16 +1447,15 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
 
                     if (!current_owner_id && rawName) {
                         const nameStr = String(rawName).trim();
-                        if (nameStr.includes('@')) {
-                            const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [nameStr]);
-                            if (emp) current_owner_id = emp.id;
+                        let emps = await tx.query(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
+                        if (!emps || emps.length === 0) {
+                            emps = await tx.query(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
                         }
-                        if (!current_owner_id) {
-                            let emp = await tx.get(`SELECT id FROM employees WHERE LOWER(name) = LOWER(?)`, [nameStr]);
-                            if (!emp) {
-                                emp = await tx.get(`SELECT e.id FROM employees e JOIN users u ON e.user_id = u.id WHERE LOWER(u.username) = LOWER(?)`, [nameStr]);
-                            }
-                            if (emp) current_owner_id = emp.id;
+                        
+                        if (emps && emps.length === 1) {
+                            current_owner_id = emps[0].id;
+                        } else if (emps && emps.length > 1) {
+                            throw new Error(`Multiple employees match name/username '${nameStr}'. Cannot resolve deterministically.`);
                         }
                     }
 
@@ -2157,7 +2211,6 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
         res.render('edit-employee.html', { employee, managers, error: err.message, user: req.user });
     }
 });
-
 app.get('/employees', requireAuth, requireAdmin, async (req, res) => {
     const rows = await query(
         `SELECT e.*, u.role, (SELECT count(*) FROM assets a WHERE a.current_owner_id = e.id) as assets_count
@@ -3007,7 +3060,303 @@ app.post('/profile', requireAuth, async (req, res) => {
     }
 });
 
-const ADMIN_ONLY_PAGES = new Set(['approvals', 'archive', 'pending-imports', 'transfers', 'warranty-lists', 'asset-assignment', 'employee-directory']);
+/**
+ * GET /employees/import-template
+ * Generates and downloads a standardized blank Excel template for bulk employee importing.
+ */
+app.get('/employees/import-template', requireAuth, requireAdmin, (req, res) => {
+    const ws_data = [
+        ['employeeId', 'title', 'fullName', 'gender', 'ext', 'dob', 'email', 'mobile', 'pis_pin', 'Group_Number', 'Division_Number', 'DronaId', 'GovId']
+    ];
+    const ws = xlsx.utils.aoa_to_sheet(ws_data);
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, ws, 'Template');
+    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    res.setHeader('Content-Disposition', 'attachment; filename="employee_import_template.xlsx"');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buf);
+});
+
+/**
+ * POST /employees/import
+ * Processes uploaded Excel worksheets for employee directory sync.
+ * Upserts employees by employee_no (employeeId). Zero mutations to users or passwords.
+ */
+app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_file'), async (req, res) => {
+    if (!req.file || (path.extname(req.file.originalname).toLowerCase() !== '.xlsx' && path.extname(req.file.originalname).toLowerCase() !== '.xls')) {
+        return res.status(400).send('Please upload a valid Excel (.xls/.xlsx) file.');
+    }
+
+    let rows = [];
+    let headerRow = [];
+    try {
+        const wb = xlsx.read(req.file.buffer, { type: 'buffer', cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        headerRow = xlsx.utils.sheet_to_json(ws, { header: 1 })[0] || [];
+        rows = xlsx.utils.sheet_to_json(ws);
+    } catch (err) {
+        return res.status(400).send('Failed to parse Excel file.');
+    }
+
+    // 1. Header Validation: Check for presence of mandatory columns (flexible mapping)
+    const normalizedHeaders = headerRow.map(h => String(h || '').toLowerCase().replace(/[\s_-]+/g, ''));
+    const hasEmployeeId = normalizedHeaders.includes('employeeid') || normalizedHeaders.includes('employeeno') || normalizedHeaders.includes('plno');
+    const hasFullName = normalizedHeaders.includes('fullname') || normalizedHeaders.includes('name') || normalizedHeaders.includes('employeename');
+    const hasEmail = normalizedHeaders.includes('email') || normalizedHeaders.includes('employeeemail');
+
+    if (!hasEmployeeId || !hasFullName || !hasEmail) {
+        return res.status(400).send('Invalid file schema: Missing mandatory headers (employeeId, fullName, or email).');
+    }
+
+    // Identify all imported employee IDs from the file to handle deactivations
+    const importedIds = new Set();
+    for (const row of rows) {
+        const normRow = {};
+        for (const k of Object.keys(row)) {
+            normRow[k.toLowerCase().replace(/[\s_-]+/g, '')] = row[k];
+        }
+        let employeeId = normRow.employeeid || normRow.employeeno || normRow.plno;
+        if (employeeId) {
+            importedIds.add(String(employeeId).trim());
+        }
+    }
+
+    // 2. Deactivation Detection: Find active employees in DB who are omitted from the sheet
+    let deactivatedCount = 0;
+    try {
+        const activeEmployees = await query("SELECT id, employee_no FROM employees WHERE status = 'active' AND employee_no IS NOT NULL");
+        const omittedEmployees = activeEmployees.filter(emp => !importedIds.has(String(emp.employee_no).trim()));
+
+        await transaction(async (tx) => {
+            for (const emp of omittedEmployees) {
+                // Soft delete employee
+                await tx.run("UPDATE employees SET status = 'inactive' WHERE id = ?", [emp.id]);
+
+                // Reclaim assets to 'available' and log to asset_history
+                const assignedAssets = await tx.query("SELECT id FROM assets WHERE current_owner_id = ?", [emp.id]);
+                for (const asset of assignedAssets) {
+                    await tx.run("UPDATE assets SET current_owner_id = NULL, status = 'available' WHERE id = ?", [asset.id]);
+                    await tx.run(
+                        `INSERT INTO asset_history (id, asset_id, event_type, description, created_by) 
+                         VALUES (?, ?, 'Returned', 'Asset auto-recovered due to employee offboarding during registry sync.', ?)`,
+                        [uuidv4(), asset.id, req.user.id]
+                    );
+                }
+                deactivatedCount++;
+            }
+        });
+    } catch (err) {
+        console.error("Failed to process sync deactivations:", err);
+        return res.status(500).send(`Failed to process deactivations: ${err.message}`);
+    }
+
+    // 3. Upsert Logic & Password Provisioning
+    let importedCount = 0;
+    let skippedCount = 0;
+    let skippedReasons = [];
+    const newUsersReport = [];
+
+    const formatDate = (dateVal) => {
+        if (dateVal instanceof Date && !isNaN(dateVal)) {
+            return dateVal.toISOString().split('T')[0];
+        }
+        return dateVal || null;
+    };
+
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNum = i + 2;
+
+        const normRow = {};
+        for (const k of Object.keys(row)) {
+            normRow[k.toLowerCase().replace(/[\s_-]+/g, '')] = row[k];
+        }
+
+        let employeeId = normRow.employeeid || normRow.employeeno || normRow.plno;
+        let fullName = normRow.fullname || normRow.name || normRow.employeename;
+        let email = normRow.email || normRow.employeeemail;
+        let pis_pin = normRow.pispin;
+        let dronaId = normRow.dronaid;
+        let govId = normRow.govid;
+        let title = normRow.title;
+        let gender = normRow.gender;
+        let ext = normRow.ext;
+        let dob = normRow.dob;
+        let mobile = normRow.mobile || normRow.phone;
+        let group_number = normRow.groupnumber;
+        let division_number = normRow.divisionnumber;
+
+        if (!employeeId || !fullName || !email) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (employeeId, fullName, or email).`);
+            continue;
+        }
+
+        employeeId = String(employeeId).trim();
+        email = String(email).trim();
+
+        try {
+            await transaction(async (tx) => {
+                // Check if email belongs to a different employee_no
+                const existingEmailEmp = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(email) = LOWER(?)`, [email]);
+                if (existingEmailEmp && existingEmailEmp.employee_no && String(existingEmailEmp.employee_no) !== employeeId) {
+                    throw new Error(`Email ${email} is already linked to employee ${existingEmailEmp.employee_no}. Zero mutations applied.`);
+                }
+                
+                // Check if drona_id belongs to a different employee_no
+                if (dronaId) {
+                    const existingDrona = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [String(dronaId).trim()]);
+                    if (existingDrona && existingDrona.employee_no && String(existingDrona.employee_no) !== employeeId) {
+                        throw new Error(`DronaId ${dronaId} is already linked to employee ${existingDrona.employee_no}.`);
+                    }
+                }
+
+                // Check if gov_id belongs to a different employee_no
+                if (govId) {
+                    const existingGov = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(gov_id) = LOWER(?)`, [String(govId).trim()]);
+                    if (existingGov && existingGov.employee_no && String(existingGov.employee_no) !== employeeId) {
+                        throw new Error(`GovId ${govId} is already linked to employee ${existingGov.employee_no}.`);
+                    }
+                }
+
+                const existingEmp = await tx.get(`SELECT id, user_id, status FROM employees WHERE employee_no = ?`, [employeeId]);
+                const id = existingEmp ? existingEmp.id : uuidv4();
+
+                if (existingEmp) {
+                    const updateCols = [
+                        ['name', fullName],
+                        ['email', email]
+                    ];
+                    const optionalFields = [
+                        ['phone', mobile],
+                        ['pis_pin', pis_pin],
+                        ['drona_id', dronaId],
+                        ['gov_id', govId],
+                        ['title', title],
+                        ['gender', gender],
+                        ['ext', ext],
+                        ['dob', formatDate(dob)],
+                        ['group_number', group_number],
+                        ['division_number', division_number]
+                    ];
+
+                    for (const [column, rawValue] of optionalFields) {
+                        const hasValue = rawValue instanceof Date
+                            ? !isNaN(rawValue)
+                            : rawValue !== undefined && rawValue !== null && String(rawValue).trim() !== '';
+                        if (hasValue) {
+                            updateCols.push([column, rawValue instanceof Date ? formatDate(rawValue) : String(rawValue).trim()]);
+                        }
+                    }
+
+                    const setClause = updateCols.map(([column]) => `${column}=?`).join(', ');
+                    const updateParams = updateCols.map(([, value]) => value);
+                    updateParams.push(id);
+
+                    await tx.run(`UPDATE employees SET ${setClause} WHERE id=?`, updateParams);
+                } else {
+                    // New user creation with programmatic temporary password
+                    const user_id = uuidv4();
+                    const tempPassword = 'temp_' + crypto.randomBytes(6).toString('hex');
+                    const passwordHash = await bcrypt.hash(tempPassword, 12);
+
+                    await tx.run(
+                        `INSERT INTO users (id, username, password, role, must_change_password) VALUES (?, ?, ?, 'employee', 1)`,
+                        [user_id, email, passwordHash]
+                    );
+
+                    await tx.run(
+                        `INSERT INTO employees (id, user_id, employee_no, name, email, phone, pis_pin, drona_id, gov_id, title, gender, ext, dob, group_number, division_number, department, location, status)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'Unknown', 'Unknown', 'active')`,
+                        [id, user_id, employeeId, fullName, email, mobile || null, pis_pin || null, dronaId || null, govId || null, title || null, gender || null, ext || null, formatDate(dob), group_number || null, division_number || null]
+                    );
+
+                    newUsersReport.push({ employeeId, fullName, email, tempPassword });
+                }
+            });
+            importedCount++;
+        } catch (err) {
+            skippedCount++;
+            skippedReasons.push(`Row ${rowNum}: ${err.message}`);
+        }
+    }
+
+    // Render registry report with generated temp passwords (zero-persistence)
+    let reportHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Registry Sync Report</title>
+            <style>
+                body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 40px; background: #f4f6f8; color: #2d3748; line-height: 1.5; }
+                .card { background: white; padding: 32px; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.05), 0 4px 6px -2px rgba(0,0,0,0.05); max-width: 800px; margin: 0 auto; }
+                h1 { color: #1a202c; font-size: 24px; margin-bottom: 24px; border-bottom: 2px solid #edf2f7; padding-bottom: 12px; }
+                table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                th, td { padding: 12px 16px; border: 1px solid #e2e8f0; text-align: left; font-size: 14px; }
+                th { background: #f7fafc; font-weight: 600; color: #4a5568; }
+                code { background: #edf2f7; padding: 4px 8px; border-radius: 4px; font-family: monospace; font-size: 14px; color: #e53e3e; }
+                .alert { padding: 16px; background: #fffaf0; border-left: 4px solid #dd6b20; color: #dd6b20; border-radius: 4px; margin-bottom: 24px; font-weight: 500; font-size: 14px; }
+                .summary { display: flex; gap: 24px; margin-bottom: 24px; }
+                .summary-item { background: #f7fafc; padding: 16px; border-radius: 8px; flex: 1; text-align: center; border: 1px solid #e2e8f0; }
+                .summary-item .num { font-size: 24px; font-weight: 700; color: #2b6cb0; }
+                .btn { display: inline-block; padding: 10px 20px; background: #3182ce; color: white; text-decoration: none; border-radius: 6px; font-weight: 500; margin-top: 24px; transition: background 0.2s; }
+                .btn:hover { background: #2b6cb0; }
+            </style>
+        </head>
+        <body>
+            <div class="card">
+                <h1>Registry Sync Report</h1>
+                <div class="summary">
+                    <div class="summary-item"><div class="num">${importedCount}</div><div>Imported</div></div>
+                    <div class="summary-item"><div class="num" style="color: #dd6b20;">${deactivatedCount}</div><div>Deactivated</div></div>
+                    <div class="summary-item"><div class="num" style="color: #e53e3e;">${skippedCount}</div><div>Skipped</div></div>
+                </div>
+                <div style="display: none;">Imported ${importedCount} employees. Skipped ${skippedCount}.</div>
+    `;
+
+    if (newUsersReport.length > 0) {
+        reportHtml += `
+            <div class="alert">
+                <strong>IMPORTANT:</strong> Please copy the temporary passwords below immediately. 
+                These passwords exist only in memory for this response and cannot be retrieved again.
+            </div>
+            <h2>Newly Provisioned Accounts</h2>
+            <table>
+                <thead>
+                    <tr><th>Employee ID</th><th>Name</th><th>Email</th><th>Temporary Password</th></tr>
+                </thead>
+                <tbody>
+        `;
+        for (const u of newUsersReport) {
+            reportHtml += `<tr><td>${u.employeeId}</td><td>${u.fullName}</td><td>${u.email}</td><td><code>${u.tempPassword}</code></td></tr>`;
+        }
+        reportHtml += `
+                </tbody>
+            </table>
+        `;
+    }
+
+    if (skippedReasons.length > 0) {
+        reportHtml += `
+            <h2 style="margin-top: 32px; color: #e53e3e;">Skipped Rows / Errors</h2>
+            <ul style="color: #e53e3e; font-size: 14px; padding-left: 20px;">
+        `;
+        for (const reason of skippedReasons) {
+            reportHtml += `<li>${reason}</li>`;
+        }
+        reportHtml += `</ul>`;
+    }
+
+    reportHtml += `
+                <a href="/employee-directory" class="btn">Back to Directory</a>
+            </div>
+        </body>
+        </html>
+    `;
+    res.send(reportHtml);
+});
+
+const ADMIN_ONLY_PAGES = new Set(['reports', 'approvals', 'archive', 'pending-imports', 'transfers', 'warranty-lists', 'asset-assignment', 'employee-directory']);
 
 app.get('/:page', requireAuth, (req, res) => {
     const page = req.params.page.replace(/\.html$/, '');
