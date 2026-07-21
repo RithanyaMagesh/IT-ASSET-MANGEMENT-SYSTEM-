@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const sqlite3 = require('sqlite3').verbose();
-const ExcelJS = require('exceljs');
+const writeXlsxFile = require('write-excel-file/node');
 
 const projectRoot = path.resolve(__dirname, '..');
 
@@ -49,13 +49,13 @@ function dbRun(dbPath, sql, params = []) {
 }
 
 async function buildWorkbookBuffer(sheetName, rows) {
-    const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet(sheetName);
-    if (rows.length > 0) {
-        worksheet.columns = Object.keys(rows[0]).map(key => ({ header: key, key }));
-        rows.forEach(row => worksheet.addRow(row));
-    }
-    return Buffer.from(await workbook.xlsx.writeBuffer());
+    const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
+    const data = [
+        headers.map(header => ({ value: header })),
+        ...rows.map(row => headers.map(header => ({ value: row[header] })))
+    ];
+    const file = await writeXlsxFile(data, { type: 'buffer', sheet: sheetName });
+    return file.toBuffer();
 }
 
 function buildImportWorkbookBuffer(assetTag, serialNumber) {

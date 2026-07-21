@@ -6,7 +6,7 @@ const fs2 = require('node:fs');
 const os = require('node:os');
 const path2 = require('node:path');
 const sqlite3 = require('sqlite3').verbose();
-const ExcelJS = require('exceljs');
+const writeXlsxFile = require('write-excel-file/node');
 const bcrypt = require('bcrypt');
 
 const projectRoot = path2.resolve(__dirname, '..');
@@ -68,13 +68,13 @@ async function loginForCookie(baseUrl, username, password) {
 }
 
 async function buildEmpWorkbook(rows) {
-  const workbook = new ExcelJS.Workbook();
-  const worksheet = workbook.addWorksheet('Employees');
-  if (rows.length > 0) {
-    worksheet.columns = Object.keys(rows[0]).map(key => ({ header: key, key }));
-    rows.forEach(row => worksheet.addRow(row));
-  }
-  return Buffer.from(await workbook.xlsx.writeBuffer());
+  const headers = rows.length > 0 ? Object.keys(rows[0]) : [];
+  const data = [
+    headers.map(header => ({ value: header })),
+    ...rows.map(row => headers.map(header => ({ value: row[header] })))
+  ];
+  const file = await writeXlsxFile(data, { type: 'buffer', sheet: 'Employees' });
+  return file.toBuffer();
 }
 
 async function uploadSync(baseUrl, cookie, buf, expectedStatus) {
@@ -90,6 +90,45 @@ async function uploadSync(baseUrl, cookie, buf, expectedStatus) {
   assert.equal(r.status, expectedStatus, 'import ' + r.status + ' != ' + expectedStatus);
   return r.text();
 }
+
+test('security headers and legacy page whitelist are enforced', async function(t) {
+  const tempDir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'cx-sec-headers-'));
+  const dbPath = path2.join(tempDir, 'database.sqlite');
+  const port = 8050 + Math.floor(Math.random() * 49);
+  const baseUrl = 'http://127.0.0.1:' + port;
+  const child = spawnServer(port, dbPath);
+  child.stderr.on('data', function() {});
+  t.after(async function() {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await new Promise(r => child.once('exit', r));
+    fs2.rmSync(tempDir, { recursive: true, force: true });
+  });
+  await waitForHealth(baseUrl, child);
+
+  const health = await fetch(baseUrl + '/api/health');
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(health.headers.get('x-frame-options'), 'DENY');
+  assert.match(health.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+  assert.equal(health.headers.get('referrer-policy'), 'same-origin');
+
+  const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
+  const unknownPage = await fetch(baseUrl + '/../../server', {
+    headers: { cookie: adminCookie },
+    redirect: 'manual'
+  });
+  assert.equal(unknownPage.status, 404);
+
+  const employeeHash = await bcrypt.hash('empPassword123!', 10);
+  await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('route-emp-user','routeemp',?,?)", [employeeHash, 'employee']);
+  await dbRun(dbPath,
+    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('route-emp','route-emp-user','ROUTE-1','Route Emp','route@ex.com','IT','Pune','active')");
+  const employeeCookie = await loginForCookie(baseUrl, 'routeemp', 'empPassword123!');
+  const blocked = await fetch(baseUrl + '/employee-directory', {
+    headers: { cookie: employeeCookie },
+    redirect: 'manual'
+  });
+  assert.equal(blocked.status, 403);
+});
 
 // ─── T1: null/empty identifier guard ─────────────────────────────────────────
 test('T1: null/empty identifier guard returns 400 with validation message', async function(t) {
@@ -482,7 +521,7 @@ test('T11: Security headers are emitted on normal responses', async function(t) 
   assert.equal(res.status, 200);
   assert.ok(res.headers.get('content-security-policy'), 'CSP header must be present');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff', 'nosniff header must be present');
-  assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN', 'X-Frame-Options header must be present');
+  assert.equal(res.headers.get('x-frame-options'), 'DENY', 'X-Frame-Options header must be present');
   assert.ok(res.headers.get('permissions-policy'), 'Permissions-Policy header must be present');
 });
 
@@ -534,4 +573,3 @@ test('T13: Employee users remain blocked from admin-only pages with 403', async 
   const rApprovals = await fetch(baseUrl + '/approvals', { headers: { cookie: empCookie } });
   assert.equal(rApprovals.status, 403, 'Employee must be blocked from /approvals with 403');
 });
-

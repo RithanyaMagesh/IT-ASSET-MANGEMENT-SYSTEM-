@@ -16,7 +16,7 @@ changes.zip
 backups/
 scratch/
 screenshots/
+*.db
+*.sqlite
 *.tar
 *.zip
-
-

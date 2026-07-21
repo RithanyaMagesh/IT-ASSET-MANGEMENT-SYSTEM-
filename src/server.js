@@ -16,7 +16,8 @@ const crypto = require('crypto');
 const { db, initDB, query, get, run, transaction, getSchemaWarnings } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
-const ExcelJS = require('exceljs');
+const readXlsxFile = require('read-excel-file/node');
+const writeXlsxFile = require('write-excel-file/node');
 const rateLimit = require('express-rate-limit');
 const helmet = require('helmet');
 
@@ -81,6 +82,7 @@ app.use(helmet({
         }
     },
     hsts: COOKIE_SECURE ? { maxAge: 31536000, includeSubDomains: true } : false,
+    frameguard: { action: 'deny' },
     referrerPolicy: { policy: 'same-origin' }
 }));
 app.use((req, res, next) => {
@@ -179,51 +181,36 @@ const ASSET_ARCHIVE_INSERT_SQL = `
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?)
 `;
 
-function excelCellToValue(cell) {
-    const value = cell && cell.value;
-    if (value && typeof value === 'object' && !(value instanceof Date)) {
-        if (value.text !== undefined) return value.text;
-        if (value.result !== undefined) return value.result;
-        if (Array.isArray(value.richText)) return value.richText.map(part => part.text || '').join('');
-    }
-    return value;
-}
-
 async function buildExcelBuffer(sheetName, rows) {
-    const workbook = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet(sheetName);
-    rows.forEach(row => worksheet.addRow(row));
-    return Buffer.from(await workbook.xlsx.writeBuffer());
+    const data = rows.map(row => row.map(value => ({ value })));
+    const file = await writeXlsxFile(data, { type: 'buffer', sheet: sheetName });
+    return file.toBuffer();
 }
 
 async function parseExcelRows(buffer) {
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer);
-    const worksheet = workbook.worksheets[0];
-    if (!worksheet) return { headerRow: [], rows: [] };
+    const sheets = await readXlsxFile(buffer);
+    const sheetRows = Array.isArray(sheets[0] && sheets[0].data) ? sheets[0].data : sheets;
+    if (!sheetRows || sheetRows.length === 0) return { headerRow: [], rows: [] };
 
-    const headers = [];
-    worksheet.getRow(1).eachCell({ includeEmpty: false }, (cell, colNumber) => {
-        headers[colNumber] = String(excelCellToValue(cell) || '').trim();
-    });
-
-    const rows = [];
-    worksheet.eachRow((row, rowNumber) => {
-        if (rowNumber === 1) return;
+    const headerRow = sheetRows[0].map(header => String(header || '').trim());
+    const rows = sheetRows.slice(1).map(row => {
         const record = {};
         let hasValue = false;
-        headers.forEach((header, colNumber) => {
+        headerRow.forEach((header, index) => {
             if (!header) return;
-            const value = excelCellToValue(row.getCell(colNumber));
+            const value = row[index];
             if (value !== undefined && value !== null && String(value).trim() !== '') {
                 hasValue = true;
                 record[header] = value;
             }
         });
-        if (hasValue) rows.push(record);
-    });
+        return hasValue ? record : null;
+    }).filter(Boolean);
 
-    return { headerRow: headers.filter(Boolean), rows };
+    return {
+        headerRow: headerRow.filter(Boolean),
+        rows
+    };
 }
 
 function escapeHtml(value) {
