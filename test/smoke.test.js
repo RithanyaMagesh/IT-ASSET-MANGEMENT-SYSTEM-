@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const sqlite3 = require('sqlite3').verbose();
-const xlsx = require('xlsx');
+const ExcelJS = require('exceljs');
 
 const projectRoot = path.resolve(__dirname, '..');
 
@@ -48,9 +48,18 @@ function dbRun(dbPath, sql, params = []) {
     });
 }
 
+async function buildWorkbookBuffer(sheetName, rows) {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet(sheetName);
+    if (rows.length > 0) {
+        worksheet.columns = Object.keys(rows[0]).map(key => ({ header: key, key }));
+        rows.forEach(row => worksheet.addRow(row));
+    }
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
 function buildImportWorkbookBuffer(assetTag, serialNumber) {
-    const workbook = xlsx.utils.book_new();
-    const worksheet = xlsx.utils.json_to_sheet([{
+    return buildWorkbookBuffer('Assets', [{
         asset_tag: assetTag,
         brand: 'Dell',
         model: 'Latitude',
@@ -61,15 +70,10 @@ function buildImportWorkbookBuffer(assetTag, serialNumber) {
         warranty_date: '2030-01-01',
         in_warranty_status: 'Yes'
     }]);
-    xlsx.utils.book_append_sheet(workbook, worksheet, 'Assets');
-    return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
 }
 
 function buildEmployeeWorkbookBuffer(rows) {
-    const workbook = xlsx.utils.book_new();
-    const worksheet = xlsx.utils.json_to_sheet(rows);
-    xlsx.utils.book_append_sheet(workbook, worksheet, 'Employees');
-    return xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    return buildWorkbookBuffer('Employees', rows);
 }
 
 async function login(baseUrl, username, password) {
@@ -199,7 +203,7 @@ test('rejected Excel imports are archived and removed from live inventory for co
 
     await waitForHealth(baseUrl, child);
     const cookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
-    const workbook = buildImportWorkbookBuffer('IMP-REJECT-001', 'SN-REJECT-001');
+    const workbook = await buildImportWorkbookBuffer('IMP-REJECT-001', 'SN-REJECT-001');
 
     const uploadHtml = await uploadWorkbook(baseUrl, cookie, workbook);
     assert.match(uploadHtml, /Successfully imported 1/i, stderr);
@@ -589,8 +593,6 @@ test('excel import and approval flow preserves employee ownership and requests m
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
     // 2. Generate Excel Buffer
-    const xlsx = require('xlsx');
-    const wb = xlsx.utils.book_new();
     const data = [
         {
             asset_tag: 'AST-EXCEL-001',
@@ -603,9 +605,7 @@ test('excel import and approval flow preserves employee ownership and requests m
             purchase_cost: 1200
         }
     ];
-    const ws = xlsx.utils.json_to_sheet(data);
-    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const buf = await buildWorkbookBuffer('Assets', data);
 
     // 3. Upload Excel File
     const formData = new FormData();
@@ -693,10 +693,7 @@ test('excel import and approval flow preserves employee ownership and requests m
             purchase_cost: 1000
         }
     ];
-    const wb2 = xlsx.utils.book_new();
-    const ws2 = xlsx.utils.json_to_sheet(data2);
-    xlsx.utils.book_append_sheet(wb2, ws2, 'Assets');
-    const buf2 = xlsx.write(wb2, { type: 'buffer', bookType: 'xlsx' });
+    const buf2 = await buildWorkbookBuffer('Assets', data2);
 
     const formData2 = new FormData();
     const blob2 = new Blob([buf2], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -783,8 +780,7 @@ test('employee excel import and auto-assignment E2E flow', async (t) => {
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
     // Generate Excel file that tries to assign ownership to a different email to test override
-    const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet([{
+    const buf = await buildWorkbookBuffer('Assets', [{
         asset_tag: 'AST-EMP-EXCEL-TEST',
         brand: 'Apple',
         model: 'MacBook Pro M2',
@@ -792,8 +788,6 @@ test('employee excel import and auto-assignment E2E flow', async (t) => {
         category: 'Laptop',
         owner_email: 'wrong-email@cognixasset.com' // Should be overridden to excelemp@cognixasset.com
     }]);
-    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
 
     // Upload as employee
     const formData = new FormData();
@@ -1046,8 +1040,7 @@ test('admin excel import smart owner mapping validation', async (t) => {
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
     // Generate Excel with one valid owner and one invalid owner
-    const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet([
+    const buf = await buildWorkbookBuffer('Assets', [
         {
             asset_tag: 'AST-VALID-OWNER',
             brand: 'Apple',
@@ -1065,8 +1058,6 @@ test('admin excel import smart owner mapping validation', async (t) => {
             owner_email: 'nonexistent@cognix.com'
         }
     ]);
-    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
 
     const formData = new FormData();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1142,7 +1133,7 @@ test('employee import preserves optional metadata and does not mutate users auth
     );
 
     const beforeUser = await dbGet(dbPath, `SELECT password, role FROM users WHERE id = ?`, [userId]);
-    const workbook = buildEmployeeWorkbookBuffer([{
+    const workbook = await buildEmployeeWorkbookBuffer([{
         employeeId: 'EMP-001',
         fullName: 'Updated Name',
         email: 'orig@example.com',
@@ -1308,16 +1299,13 @@ test('real-time SSE event emission check', async (t) => {
     await new Promise(resolve => setTimeout(resolve, 500));
     
     // Perform database change using admin import upload (minimal)
-    const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet([{
+    const buf = await buildWorkbookBuffer('Assets', [{
         asset_tag: 'AST-SSE-TEST',
         brand: 'Apple',
         model: 'MacBook',
         serial_number: 'SN-SSE-TEST',
         category: 'Laptop'
     }]);
-    xlsx.utils.book_append_sheet(wb, ws, 'Assets');
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
     const formData = new FormData();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     formData.append('excel_file', blob, 'test.xlsx');

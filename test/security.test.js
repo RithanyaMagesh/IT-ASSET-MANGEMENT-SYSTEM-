@@ -6,7 +6,7 @@ const fs2 = require('node:fs');
 const os = require('node:os');
 const path2 = require('node:path');
 const sqlite3 = require('sqlite3').verbose();
-const xlsx = require('xlsx');
+const ExcelJS = require('exceljs');
 const bcrypt = require('bcrypt');
 
 const projectRoot = path2.resolve(__dirname, '..');
@@ -67,10 +67,14 @@ async function loginForCookie(baseUrl, username, password) {
   return r.headers.get('set-cookie');
 }
 
-function buildEmpWorkbook(rows) {
-  const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(rows), 'Employees');
-  return xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+async function buildEmpWorkbook(rows) {
+  const workbook = new ExcelJS.Workbook();
+  const worksheet = workbook.addWorksheet('Employees');
+  if (rows.length > 0) {
+    worksheet.columns = Object.keys(rows[0]).map(key => ({ header: key, key }));
+    rows.forEach(row => worksheet.addRow(row));
+  }
+  return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
 async function uploadSync(baseUrl, cookie, buf, expectedStatus) {
@@ -244,7 +248,7 @@ test('T6: new employee sync - hashed temp pw in report never in logs must_change
   await waitForHealth(baseUrl, child);
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
-  const buf = buildEmpWorkbook([{
+  const buf = await buildEmpWorkbook([{
     employeeId: 'NEW-EMP-9001', fullName: 'New Hire Test', email: 'newhire9001@example.com'
   }]);
   const reportHtml = await uploadSync(baseUrl, adminCookie, buf, 200);
@@ -307,7 +311,7 @@ test('T7: existing user password survives resync unchanged', async function(t) {
   assert.equal(rBefore.status, 302, 'Changed pw must work before resync');
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
-  const buf = buildEmpWorkbook([{
+  const buf = await buildEmpWorkbook([{
     employeeId: 'RESYNC-EMP-001', fullName: 'Resync User Updated', email: 'resync@ex.com'
   }]);
   await uploadSync(baseUrl, adminCookie, buf, 200);
@@ -345,7 +349,7 @@ test('T8: omitted employee deactivated and assigned asset reclaimed', async func
     "INSERT INTO assets(id,asset_tag,brand,model,serial_number,category,status,current_owner_id)VALUES('offb-ast-1','AST-OFFB-1','Dell','Latitude','SN-OFFB-1','Laptop','assigned','offb-e1')");
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
-  const buf = buildEmpWorkbook([{
+  const buf = await buildEmpWorkbook([{
     employeeId: 'DUMMY-KEEPER', fullName: 'Dummy Keeper', email: 'dummy@ex.com'
   }]);
   await uploadSync(baseUrl, adminCookie, buf, 200);
@@ -394,7 +398,7 @@ test('T9: rehire in sheet does not auto-reactivate deactivated employee', async 
     "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('rhr-e1','rhr-u1','RHR-EMP-001','Rehire User','rehire@ex.com','IT','Pune','inactive')");
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
-  const buf = buildEmpWorkbook([{
+  const buf = await buildEmpWorkbook([{
     employeeId: 'RHR-EMP-001', fullName: 'Rehire User', email: 'rehire@ex.com'
   }]);
   await uploadSync(baseUrl, adminCookie, buf, 200);
@@ -430,7 +434,7 @@ test('T10: header validation checks presence of mandatory columns not exact set'
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
   // Case A: mandatory + optional extra columns → must succeed
-  const bufA = buildEmpWorkbook([{
+  const bufA = await buildEmpWorkbook([{
     employeeId: 'HDR-EMP-001',
     fullName: 'Header Test User',
     email: 'hdrtest@ex.com',
@@ -445,11 +449,7 @@ test('T10: header validation checks presence of mandatory columns not exact set'
   assert.ok(empA, 'Case A: employee row must be created');
 
   // Case B: missing mandatory column (fullName) → must 400, zero rows written
-  const wb2 = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb2,
-    xlsx.utils.json_to_sheet([{ employeeId: 'HDR-EMP-002', email: 'hdrtest2@ex.com', GovId: 'GV-002' }]),
-    'Employees');
-  const bufB = xlsx.write(wb2, { type: 'buffer', bookType: 'xlsx' });
+  const bufB = await buildEmpWorkbook([{ employeeId: 'HDR-EMP-002', email: 'hdrtest2@ex.com', GovId: 'GV-002' }]);
   const form2 = new FormData();
   form2.append('excel_file',
     new Blob([bufB], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
@@ -463,3 +463,75 @@ test('T10: header validation checks presence of mandatory columns not exact set'
   const empB = await dbGet(dbPath, "SELECT employee_no FROM employees WHERE employee_no='HDR-EMP-002'");
   assert.equal(empB, undefined, 'Case B: no rows must be written on validation-rejected import');
 });
+
+// ─── T11: Security headers emitted on normal responses ─────────────────────
+test('T11: Security headers are emitted on normal responses', async function(t) {
+  const tempDir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'cx-sec-t11-'));
+  const dbPath = path2.join(tempDir, 'database.sqlite');
+  const port = 8900 + Math.floor(Math.random() * 99);
+  const baseUrl = 'http://127.0.0.1:' + port;
+  const child = spawnServer(port, dbPath);
+  t.after(async function() {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await new Promise(r => child.once('exit', r));
+    fs2.rmSync(tempDir, { recursive: true, force: true });
+  });
+  await waitForHealth(baseUrl, child);
+
+  const res = await fetch(baseUrl + '/login');
+  assert.equal(res.status, 200);
+  assert.ok(res.headers.get('content-security-policy'), 'CSP header must be present');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff', 'nosniff header must be present');
+  assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN', 'X-Frame-Options header must be present');
+  assert.ok(res.headers.get('permissions-policy'), 'Permissions-Policy header must be present');
+});
+
+// ─── T12: Unknown/dynamic page names return 404 ─────────────────────────────
+test('T12: Unknown or dynamic page names return 404 instead of rendering templates', async function(t) {
+  const tempDir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'cx-sec-t12-'));
+  const dbPath = path2.join(tempDir, 'database.sqlite');
+  const port = 8950 + Math.floor(Math.random() * 99);
+  const baseUrl = 'http://127.0.0.1:' + port;
+  const child = spawnServer(port, dbPath);
+  t.after(async function() {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await new Promise(r => child.once('exit', r));
+    fs2.rmSync(tempDir, { recursive: true, force: true });
+  });
+  await waitForHealth(baseUrl, child);
+
+  const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
+
+  const r1 = await fetch(baseUrl + '/nonexistent-page-12345', { headers: { cookie: adminCookie } });
+  assert.equal(r1.status, 404, 'Unknown page slug must return 404');
+
+  const r2 = await fetch(baseUrl + '/../package.json', { headers: { cookie: adminCookie } });
+  assert.equal(r2.status, 404, 'Path traversal page slug must return 404');
+});
+
+// ─── T13: Employee users remain blocked from admin pages (403) ───────────────
+test('T13: Employee users remain blocked from admin-only pages with 403', async function(t) {
+  const tempDir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'cx-sec-t13-'));
+  const dbPath = path2.join(tempDir, 'database.sqlite');
+  const port = 8980 + Math.floor(Math.random() * 99);
+  const baseUrl = 'http://127.0.0.1:' + port;
+  const child = spawnServer(port, dbPath);
+  t.after(async function() {
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await new Promise(r => child.once('exit', r));
+    fs2.rmSync(tempDir, { recursive: true, force: true });
+  });
+  await waitForHealth(baseUrl, child);
+
+  const empH = await bcrypt.hash('EmpPassword123!', 10);
+  await dbRun(dbPath, "INSERT INTO users (id, username, password, role) VALUES ('emp-u-1', 'empuser', ?, 'employee')", [empH]);
+
+  const empCookie = await loginForCookie(baseUrl, 'empuser', 'EmpPassword123!');
+
+  const rReports = await fetch(baseUrl + '/reports', { headers: { cookie: empCookie } });
+  assert.equal(rReports.status, 403, 'Employee must be blocked from /reports with 403');
+
+  const rApprovals = await fetch(baseUrl + '/approvals', { headers: { cookie: empCookie } });
+  assert.equal(rApprovals.status, 403, 'Employee must be blocked from /approvals with 403');
+});
+

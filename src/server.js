@@ -16,8 +16,9 @@ const crypto = require('crypto');
 const { db, initDB, query, get, run, transaction, getSchemaWarnings } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
-const xlsx = require('xlsx');
+const ExcelJS = require('exceljs');
 const rateLimit = require('express-rate-limit');
+const helmet = require('helmet');
 
 // Pre-computed valid 12-round bcrypt hash for timing-attack mitigation
 const DUMMY_HASH = '$2b$12$WDCxip78m1ypkEYQj6.TUup4VKjrQ0V8m75eWeJrEbOZeHeayhvqe';
@@ -30,6 +31,7 @@ const upload = multer({
 const app = express();
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 const COOKIE_SECURE = process.env.COOKIE_SECURE === '1';
+const EXCEL_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 // Setup JWT secret
 let JWT_SECRET = process.env.JWT_SECRET;
@@ -63,19 +65,29 @@ const loginLimiter = rateLimit({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-app.use('/static', express.static(path.join(__dirname, '../static')));
-
-// Set standard HTTP security headers (CSP, Frame Options, nosniff, HSTS)
+app.use(helmet({
+    contentSecurityPolicy: {
+        useDefaults: true,
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+            fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+            imgSrc: ["'self'", 'data:'],
+            connectSrc: ["'self'"],
+            objectSrc: ["'none'"],
+            baseUri: ["'self'"],
+            frameAncestors: ["'none'"]
+        }
+    },
+    hsts: COOKIE_SECURE ? { maxAge: 31536000, includeSubDomains: true } : false,
+    referrerPolicy: { policy: 'same-origin' }
+}));
 app.use((req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (COOKIE_SECURE) {
-        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-    }
     next();
 });
+app.use('/static', express.static(path.join(__dirname, '../static')));
 
 // Basic CSRF mitigation by verifying request origins on state-modifying requests
 app.use((req, res, next) => {
@@ -166,6 +178,62 @@ const ASSET_ARCHIVE_INSERT_SQL = `
     network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, hasWarranty, warrantyExpiryDate, source_type, source_user_id)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?)
 `;
+
+function excelCellToValue(cell) {
+    const value = cell && cell.value;
+    if (value && typeof value === 'object' && !(value instanceof Date)) {
+        if (value.text !== undefined) return value.text;
+        if (value.result !== undefined) return value.result;
+        if (Array.isArray(value.richText)) return value.richText.map(part => part.text || '').join('');
+    }
+    return value;
+}
+
+async function buildExcelBuffer(sheetName, rows) {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet(sheetName);
+    rows.forEach(row => worksheet.addRow(row));
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+}
+
+async function parseExcelRows(buffer) {
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer);
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) return { headerRow: [], rows: [] };
+
+    const headers = [];
+    worksheet.getRow(1).eachCell({ includeEmpty: false }, (cell, colNumber) => {
+        headers[colNumber] = String(excelCellToValue(cell) || '').trim();
+    });
+
+    const rows = [];
+    worksheet.eachRow((row, rowNumber) => {
+        if (rowNumber === 1) return;
+        const record = {};
+        let hasValue = false;
+        headers.forEach((header, colNumber) => {
+            if (!header) return;
+            const value = excelCellToValue(row.getCell(colNumber));
+            if (value !== undefined && value !== null && String(value).trim() !== '') {
+                hasValue = true;
+                record[header] = value;
+            }
+        });
+        if (hasValue) rows.push(record);
+    });
+
+    return { headerRow: headers.filter(Boolean), rows };
+}
+
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
 
 /**
  * Generates an structured array of asset data parameters for insertion into asset_archive table.
@@ -1323,16 +1391,13 @@ app.get('/inventory/export', requireAuth, async (req, res) => {
  * GET /assets/import-template
  * Generates and downloads a standardized blank Excel template for bulk asset importing.
  */
-app.get('/assets/import-template', requireAuth, (req, res) => {
+app.get('/assets/import-template', requireAuth, async (req, res) => {
     const ws_data = [
         ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'system_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
     ];
-    const ws = xlsx.utils.aoa_to_sheet(ws_data);
-    const wb = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(wb, ws, 'Template');
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const buf = await buildExcelBuffer('Template', ws_data);
     res.setHeader('Content-Disposition', 'attachment; filename="asset_import_template.xlsx"');
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Type', EXCEL_MIME);
     res.send(buf);
 });
 
@@ -1348,9 +1413,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
 
     let rows = [];
     try {
-        const wb = xlsx.read(req.file.buffer, { type: 'buffer', cellDates: true });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        rows = xlsx.utils.sheet_to_json(ws);
+        ({ rows } = await parseExcelRows(req.file.buffer));
         if (rows.length > 5000) {
             return res.render('assets-new.html', { error: 'Excel imports are limited to 5,000 rows.', values: {}, req, importSummary: null });
         }
@@ -3064,16 +3127,13 @@ app.post('/profile', requireAuth, async (req, res) => {
  * GET /employees/import-template
  * Generates and downloads a standardized blank Excel template for bulk employee importing.
  */
-app.get('/employees/import-template', requireAuth, requireAdmin, (req, res) => {
+app.get('/employees/import-template', requireAuth, requireAdmin, async (req, res) => {
     const ws_data = [
         ['employeeId', 'title', 'fullName', 'gender', 'ext', 'dob', 'email', 'mobile', 'pis_pin', 'Group_Number', 'Division_Number', 'DronaId', 'GovId']
     ];
-    const ws = xlsx.utils.aoa_to_sheet(ws_data);
-    const wb = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(wb, ws, 'Template');
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const buf = await buildExcelBuffer('Template', ws_data);
     res.setHeader('Content-Disposition', 'attachment; filename="employee_import_template.xlsx"');
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Type', EXCEL_MIME);
     res.send(buf);
 });
 
@@ -3083,17 +3143,14 @@ app.get('/employees/import-template', requireAuth, requireAdmin, (req, res) => {
  * Upserts employees by employee_no (employeeId). Zero mutations to users or passwords.
  */
 app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_file'), async (req, res) => {
-    if (!req.file || (path.extname(req.file.originalname).toLowerCase() !== '.xlsx' && path.extname(req.file.originalname).toLowerCase() !== '.xls')) {
-        return res.status(400).send('Please upload a valid Excel (.xls/.xlsx) file.');
+    if (!req.file || path.extname(req.file.originalname).toLowerCase() !== '.xlsx') {
+        return res.status(400).send('Please upload a valid Excel (.xlsx) file.');
     }
 
     let rows = [];
     let headerRow = [];
     try {
-        const wb = xlsx.read(req.file.buffer, { type: 'buffer', cellDates: true });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        headerRow = xlsx.utils.sheet_to_json(ws, { header: 1 })[0] || [];
-        rows = xlsx.utils.sheet_to_json(ws);
+        ({ headerRow, rows } = await parseExcelRows(req.file.buffer));
     } catch (err) {
         return res.status(400).send('Failed to parse Excel file.');
     }
@@ -3328,7 +3385,7 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
                 <tbody>
         `;
         for (const u of newUsersReport) {
-            reportHtml += `<tr><td>${u.employeeId}</td><td>${u.fullName}</td><td>${u.email}</td><td><code>${u.tempPassword}</code></td></tr>`;
+            reportHtml += `<tr><td>${escapeHtml(u.employeeId)}</td><td>${escapeHtml(u.fullName)}</td><td>${escapeHtml(u.email)}</td><td><code>${escapeHtml(u.tempPassword)}</code></td></tr>`;
         }
         reportHtml += `
                 </tbody>
@@ -3342,7 +3399,7 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
             <ul style="color: #e53e3e; font-size: 14px; padding-left: 20px;">
         `;
         for (const reason of skippedReasons) {
-            reportHtml += `<li>${reason}</li>`;
+            reportHtml += `<li>${escapeHtml(reason)}</li>`;
         }
         reportHtml += `</ul>`;
     }
@@ -3357,13 +3414,51 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
 });
 
 const ADMIN_ONLY_PAGES = new Set(['reports', 'approvals', 'archive', 'pending-imports', 'transfers', 'warranty-lists', 'asset-assignment', 'employee-directory']);
+const LEGACY_PAGE_TEMPLATES = new Map([
+    ['add-asset', 'add-asset.html'],
+    ['add-issue', 'add-issue.html'],
+    ['add-user', 'add-user.html'],
+    ['admin-privilege-form', 'admin-privilege-form.html'],
+    ['approvals', 'approvals.html'],
+    ['archive', 'archive.html'],
+    ['asset-assignment', 'asset-assignment.html'],
+    ['asset-detail', 'asset-detail.html'],
+    ['assets-edit', 'assets-edit.html'],
+    ['assets-new', 'assets-new.html'],
+    ['change-pc-room-building', 'change-pc-room-building.html'],
+    ['cog-user-account-creation', 'cog-user-account-creation.html'],
+    ['dashboard', 'dashboard.html'],
+    ['drona-password-reset', 'drona-password-reset.html'],
+    ['employee-dashboard', 'employee-dashboard.html'],
+    ['employee-directory', 'employee-directory.html'],
+    ['employee-portal', 'employee-portal.html'],
+    ['employee-profile', 'employee-profile.html'],
+    ['internet-connection', 'internet-connection.html'],
+    ['inventory', 'inventory.html'],
+    ['lan-domain-user', 'lan-domain-user.html'],
+    ['maintenance', 'maintenance.html'],
+    ['new-lan-connection', 'new-lan-connection.html'],
+    ['notifications', 'notifications.html'],
+    ['pending-imports', 'pending-imports.html'],
+    ['printer-connection', 'printer-connection.html'],
+    ['profile', 'profile.html'],
+    ['reports', 'reports.html'],
+    ['requests', 'requests.html'],
+    ['share-folder-access', 'share-folder-access.html'],
+    ['tasks', 'tasks.html'],
+    ['transfer-request', 'transfer-request.html'],
+    ['transfers', 'transfers.html'],
+    ['usb-cd-dvd-access', 'usb-cd-dvd-access.html'],
+    ['warranty-lists', 'warranty-lists.html']
+]);
 
 app.get('/:page', requireAuth, (req, res) => {
-    const page = req.params.page.replace(/\.html$/, '');
+    const page = req.params.page.replace(/\.html$/, '').toLowerCase();
+    const template = LEGACY_PAGE_TEMPLATES.get(page);
+    if (!template) return renderError(res, 404, 'Page not found', 'This page is not available.');
     if (ADMIN_ONLY_PAGES.has(page) && req.user.role === 'employee') {
         return res.status(403).render('error.html', { statusCode: 403, title: 'Access Denied', message: 'You do not have permission to view this page.' });
     }
-    const template = page.endsWith('.html') ? page : `${page}.html`;
     res.render(template, {}, (err, html) => {
         if (err) return renderError(res, 404, 'Page not found', 'This page is not available.');
         res.send(html);

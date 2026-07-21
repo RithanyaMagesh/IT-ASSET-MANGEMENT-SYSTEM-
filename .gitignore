@@ -10,4 +10,13 @@ database.sqlite-shm
 data/
 cognix_offline_deployment.zip
 cognixasset_image.tar
+cognixasset-v2.tar
+deployment.zip
+changes.zip
+backups/
+scratch/
+screenshots/
+*.tar
+*.zip
+
 
