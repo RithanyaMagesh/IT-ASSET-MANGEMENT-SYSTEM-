@@ -1,4 +1,4 @@
-const { spawn, execSync } = require('child_process');
+const { spawn, execSync, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -13,7 +13,7 @@ function killPort(port) {
     try {
         let killed = false;
         if (process.platform === 'win32') {
-            const output = execSync(`netstat -ano`).toString();
+            const output = execFileSync('netstat', ['-ano']).toString();
             const lines = output.split('\n');
             const pids = new Set();
             for (const line of lines) {
@@ -30,15 +30,18 @@ function killPort(port) {
             }
             for (const pid of pids) {
                 console.log(`[0] Found process ${pid} on port ${port}. Terminating it...`);
-                execSync(`taskkill /PID ${pid} /F`);
+                execFileSync('taskkill', ['/PID', pid, '/F']);
                 killed = true;
             }
         } else {
-            const pid = execSync(`lsof -t -i:${port}`).toString().trim();
-            if (pid) {
-                console.log(`[0] Found process ${pid} on port ${port}. Terminating it...`);
-                execSync(`kill -9 ${pid}`);
-                killed = true;
+            const rawPid = execFileSync('lsof', ['-t', `-i:${port}`]).toString().trim();
+            if (rawPid) {
+                const pids = rawPid.split(/\s+/).filter(p => /^\d+$/.test(p));
+                for (const pid of pids) {
+                    console.log(`[0] Found process ${pid} on port ${port}. Terminating it...`);
+                    execFileSync('kill', ['-9', pid]);
+                    killed = true;
+                }
             }
         }
         if (killed) {
