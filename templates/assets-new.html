@@ -992,7 +992,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         const monitorInput = document.getElementById('main-monitor-input');
         const monitorSerialInput = document.getElementById('main-monitor-serial-input');
 
-        if (val === 'Workstation') {
+        if (val === 'Workstation' || val === 'Desktop') {
           if (monitorContainer) monitorContainer.style.display = 'block';
           if (monitorSerialContainer) monitorSerialContainer.style.display = 'block';
           if (monitorInput) monitorInput.required = true;

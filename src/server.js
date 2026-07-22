@@ -1849,12 +1849,12 @@ app.post('/assets', requireAuth, async (req, res) => {
             return res.render('assets-new.html', { error: 'Brand and model are required.', values: req.body, req });
         }
 
-        if (category === 'Workstation') {
+        if (category === 'Workstation' || category === 'Desktop') {
             if (!monitor_make || !String(monitor_make).trim()) {
-                return res.render('assets-new.html', { error: 'Monitor Model is required for Workstation.', values: req.body, req });
+                return res.render('assets-new.html', { error: `Monitor Model is required for ${category}.`, values: req.body, req });
             }
             if (!monitor_serial_no || !String(monitor_serial_no).trim()) {
-                return res.render('assets-new.html', { error: 'Monitor Sl.No is required for Workstation.', values: req.body, req });
+                return res.render('assets-new.html', { error: `Monitor Sl.No is required for ${category}.`, values: req.body, req });
             }
         }
 
@@ -1987,12 +1987,12 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
             throw new Error('Brand and model are required.');
         }
 
-        if (category === 'Workstation') {
+        if (category === 'Workstation' || category === 'Desktop') {
             if (!monitor_make || !String(monitor_make).trim()) {
-                throw new Error('Monitor Model is required for Workstation.');
+                throw new Error(`Monitor Model is required for ${category}.`);
             }
             if (!monitor_serial_no || !String(monitor_serial_no).trim()) {
-                throw new Error('Monitor Sl.No is required for Workstation.');
+                throw new Error(`Monitor Sl.No is required for ${category}.`);
             }
         }
 

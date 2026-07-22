@@ -854,7 +854,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
     function toggleMonitorFields() {
       const val = categorySelect.value;
-      if (val === 'Workstation') {
+      if (val === 'Workstation' || val === 'Desktop') {
         if (monitorContainer) monitorContainer.style.display = 'block';
         if (monitorSerialContainer) monitorSerialContainer.style.display = 'block';
         if (monitorInput) monitorInput.required = true;
