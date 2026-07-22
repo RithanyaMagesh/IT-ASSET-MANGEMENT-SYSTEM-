@@ -750,8 +750,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </div>
 
                 <div class="form-group">
-                  <label>Phone Number</label>
-                  <input type="tel" name="phone" class="form-control" placeholder="+91 xxxxxxxxxx" value="{{ employee.phone or '' }}">
+                  <label>Phone / Extension Number</label>
+                  <input type="tel" name="phone" class="form-control" placeholder="e.g. 1234" value="{{ employee.phone or '' }}" pattern="[0-9]{4}" minlength="4" maxlength="4">
                 </div>
 
                 <div class="form-group">
