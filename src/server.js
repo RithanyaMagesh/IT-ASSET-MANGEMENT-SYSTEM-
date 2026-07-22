@@ -1851,7 +1851,7 @@ app.post('/assets', requireAuth, async (req, res) => {
 
         if (category === 'Workstation') {
             if (!monitor_make || !String(monitor_make).trim()) {
-                return res.render('assets-new.html', { error: 'Monitor is required for Workstation.', values: req.body, req });
+                return res.render('assets-new.html', { error: 'Monitor Model is required for Workstation.', values: req.body, req });
             }
             if (!monitor_serial_no || !String(monitor_serial_no).trim()) {
                 return res.render('assets-new.html', { error: 'Monitor Sl.No is required for Workstation.', values: req.body, req });
@@ -1989,7 +1989,7 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
 
         if (category === 'Workstation') {
             if (!monitor_make || !String(monitor_make).trim()) {
-                throw new Error('Monitor is required for Workstation.');
+                throw new Error('Monitor Model is required for Workstation.');
             }
             if (!monitor_serial_no || !String(monitor_serial_no).trim()) {
                 throw new Error('Monitor Sl.No is required for Workstation.');

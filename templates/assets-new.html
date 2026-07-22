@@ -766,7 +766,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <option value="USB / Storage Device">USB / Storage Device</option>
                   <option value="Laptop">Laptop</option>
                   <option value="Desktop">Desktop</option>
-                  <option value="Monitor">Monitor</option>
                   <option value="Network">Network</option>
                   <option value="Server">Server</option>
                   <option value="Mobile">Mobile</option>
@@ -793,7 +792,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <input type="date" name="purchase_date" value="{{ values.purchase_date }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
               </div>
               <div id="main-monitor-container" style="display: none;">
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor <span style="color:var(--status-critical);">*</span></label>
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Model <span style="color:var(--status-critical);">*</span></label>
                 <input type="text" id="main-monitor-input" name="monitor_make" value="{{ values.monitor_make }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div id="main-monitor-serial-container" style="display: none;">
@@ -961,10 +960,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         createSelect('antivirus', 'Antivirus', ['Yes', 'No']),
         createSelect('usb_status', 'USB Status', ['Enabled', 'Disabled']),
         createSelect('admin_privilege', 'Admin Privilege', ['Yes', 'No'])
-      ].join(''),
-      'Monitor': () => [
-        createInput('monitor_make', 'Monitor Make'),
-        createInput('monitor_serial_no', 'Monitor Serial No')
       ].join(''),
       'Printer / MFP & Scan': () => [
         createInput('brand_make', 'Brand Make'),

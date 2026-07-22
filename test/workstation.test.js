@@ -85,7 +85,7 @@ test('Workstation Category validation on create and edit', async (t) => {
             })
         });
         const bodyCreateFail = await resCreateFail.text();
-        assert.ok(bodyCreateFail.includes('Monitor is required for Workstation.'), 'Should validate missing Monitor Make');
+        assert.ok(bodyCreateFail.includes('Monitor Model is required for Workstation.'), 'Should validate missing Monitor Make');
 
         // 2. Verify workstation validation success on create
         const resCreateSuccess = await fetch(`${baseUrl}/assets`, {
