@@ -2185,7 +2185,7 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
         if (!name || !email || !department || !role) {
             return res.render('add-user.html', { error: 'Please fill all mandatory fields', managers });
         }
-        if (!['employee', 'admin'].includes(role) || (role === 'admin' && req.user.role !== 'super_admin')) {
+        if (!['employee', 'admin', 'super_admin'].includes(role) || (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin')) {
             return res.status(403).render('add-user.html', { error: 'You cannot create a user with that role', managers });
         }
         
@@ -2254,8 +2254,8 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
             throw new Error('Please fill all required fields');
         }
         
-        if (role === 'admin' && req.user.role !== 'super_admin') {
-            throw new Error('Only a super admin can assign the Admin role');
+        if (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin') {
+            throw new Error('Only a super admin can assign the Admin or Super Admin role');
         }
         
         const existingEmp = await get('SELECT id FROM employees WHERE email = ? AND id != ?', [email, id]);
