@@ -420,31 +420,12 @@
   <div id="form-modal" class="modal-overlay">
     <div class="modal-content">
       <button class="modal-close" onclick="closeModal('form-modal')">&times;</button>
-      <h2 class="modal-title">Fill a Form</h2>
-      <form id="official-form" onsubmit="submitAjax(event, '/portal/submit-form')">
-        <div class="form-group">
-          <label>Form Type</label>
-          <select name="form_name" required>
-            <option value="IT Asset Declaration">IT Asset Declaration</option>
-            <option value="No Objection Certificate">No Objection Certificate (NOC)</option>
-            <option value="Gatepass Request">Gatepass Request</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label>Relevant Asset Tag (optional)</label>
-          <input type="text" name="form_data[asset_tag]" placeholder="e.g. AST-101">
-        </div>
-        <div class="form-group">
-          <label>Purpose / Remarks</label>
-          <textarea name="form_data[purpose]" rows="3" required></textarea>
-        </div>
-        <button type="submit" class="btn-submit">Submit Form</button>
-      </form>
+      <h2 class="modal-title">Official Printable Forms</h2>
+      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 20px; line-height: 1.5;">
+        Download the official CABS IT and security forms below to print out and sign.
+      </p>
 
-      <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border);">
-        <h3 style="font-size: 14px; font-weight: 600; color: var(--accent-amber); margin-bottom: 12px; display: flex; align-items: center; gap: 6px; font-family: var(--font-display);">
-          <span class="material-symbols-outlined" style="font-size: 18px;">print</span> Download Official Printable Forms (PDF)
-        </h3>
+      <div>
         <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
           <li>
             <a href="/static/pdf/admin-privilege-form.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
