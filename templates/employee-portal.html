@@ -47,12 +47,9 @@
       align-items: center;
       justify-content: center;
       z-index: 1000;
-      opacity: 0;
-      transition: opacity 0.3s ease;
     }
     .modal-overlay.active {
       display: flex;
-      opacity: 1;
     }
     .modal-content {
       background: var(--bg-surface);
@@ -443,6 +440,44 @@
         </div>
         <button type="submit" class="btn-submit">Submit Form</button>
       </form>
+
+      <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border);">
+        <h3 style="font-size: 14px; font-weight: 600; color: var(--accent-amber); margin-bottom: 12px; display: flex; align-items: center; gap: 6px; font-family: var(--font-display);">
+          <span class="material-symbols-outlined" style="font-size: 18px;">print</span> Download Official Printable Forms (PDF)
+        </h3>
+        <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+          <li>
+            <a href="/static/pdf/admin-privilege-form.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
+              <span>Form 01: Administrator Privilege</span>
+              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
+            </a>
+          </li>
+          <li>
+            <a href="/static/pdf/new-lan-connection.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
+              <span>Form 04: New LAN Connection</span>
+              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
+            </a>
+          </li>
+          <li>
+            <a href="/static/pdf/lan-domain-user.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
+              <span>Form 05: LAN Domain User</span>
+              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
+            </a>
+          </li>
+          <li>
+            <a href="/static/pdf/share-folder-access.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
+              <span>Form 06: Share Folder Access</span>
+              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
+            </a>
+          </li>
+          <li>
+            <a href="/static/pdf/change-pc-room-building.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
+              <span>Form 09: Change of PC/Room/Building</span>
+              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
+            </a>
+          </li>
+        </ul>
+      </div>
     </div>
   </div>
 
