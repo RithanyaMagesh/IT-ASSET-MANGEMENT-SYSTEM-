@@ -70,7 +70,7 @@ async function main() {
     }
     
     // Initialize schema
-    const { initDB, get, db } = require('./db.js');
+    const { initDB, get } = require('./db.js');
     console.log("[2] Initializing database schema...");
     await initDB();
     console.log("    Schema initialized successfully.");
@@ -89,9 +89,6 @@ async function main() {
     } else {
         console.log(`[3] Database already seeded with ${userCount.count} users. Skipping generation.`);
     }
-
-    // Close the database connection to release the file lock and encrypt the file
-    await new Promise((resolve) => db.close(() => resolve()));
 
     // 3. Start Backend
     console.log("[4] Starting Express server...");

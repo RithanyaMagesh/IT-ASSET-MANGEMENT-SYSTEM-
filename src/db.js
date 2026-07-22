@@ -8,7 +8,6 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
-const crypto = require('crypto');
 const dbEvents = require('./events');
 
 let schemaWarnings = [];
@@ -17,84 +16,12 @@ let schemaWarnings = [];
 const dbPath = path.resolve(process.env.DB_PATH || path.join(__dirname, '../database.sqlite'));
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-const ENCRYPTION_ALGORITHM = 'aes-256-ctr';
-
-function getEncryptionKey() {
-    const secret = process.env.DB_ENCRYPTION_KEY || 'cognix-default-fallback-key-change-me-in-prod';
-    return crypto.createHash('sha256').update(secret).digest();
-}
-
-function encryptDatabase() {
-    if (!fs.existsSync(dbPath)) return;
-    try {
-        const key = getEncryptionKey();
-        const iv = crypto.randomBytes(16);
-        const cipher = crypto.createCipheriv(ENCRYPTION_ALGORITHM, key, iv);
-        
-        const input = fs.readFileSync(dbPath);
-        const encrypted = Buffer.concat([iv, cipher.update(input), cipher.final()]);
-        
-        fs.writeFileSync(dbPath + '.enc', encrypted);
-        fs.unlinkSync(dbPath);
-        console.log("Database encrypted successfully at rest.");
-    } catch (err) {
-        console.error("Failed to encrypt database:", err.message);
-    }
-}
-
-function decryptDatabase() {
-    const encPath = dbPath + '.enc';
-    if (!fs.existsSync(encPath)) {
-        return;
-    }
-    if (fs.existsSync(dbPath)) {
-        console.warn("WARNING: Plaintext database already exists alongside encrypted file. Proceeding with plaintext file.");
-        return;
-    }
-    try {
-        const key = getEncryptionKey();
-        const encrypted = fs.readFileSync(encPath);
-        
-        const iv = encrypted.slice(0, 16);
-        const ciphertext = encrypted.slice(16);
-        
-        const decipher = crypto.createDecipheriv(ENCRYPTION_ALGORITHM, key, iv);
-        const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-        
-        fs.writeFileSync(dbPath, decrypted);
-        console.log("Database decrypted successfully for runtime.");
-    } catch (err) {
-        console.error("Failed to decrypt database:", err.message);
-    }
-}
-
-// Decrypt database before SQLite opens it
-decryptDatabase();
-
 // Initialize SQLite Connection
 const db = new sqlite3.Database(dbPath, (err) => {
     if (err) {
         console.error("Error opening database " + err.message);
     }
 });
-
-// Overwrite db.close to automatically encrypt on connection close
-const originalClose = db.close.bind(db);
-let isClosed = false;
-db.close = function(callback) {
-    if (isClosed) {
-        if (callback) callback();
-        return;
-    }
-    originalClose((err) => {
-        if (!err) {
-            isClosed = true;
-            encryptDatabase();
-        }
-        if (callback) callback(err);
-    });
-};
-
 
 /**
  * Initializes the database schema.
