@@ -698,7 +698,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       <header class="top-bar">
         <div class="breadcrumb">
           Dashboard
-          <span class="top-bar-date">OCT 24, 2024</span>
+          <span class="top-bar-date" id="current-date"></span>
         </div>
         <div class="top-bar-actions">
           <button class="btn btn-primary">
@@ -849,6 +849,15 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
 
     lucide.createIcons();
+  </script>
+  <script>
+    (function() {
+      var el = document.getElementById('current-date');
+      if (el) {
+        var now = new Date();
+        el.textContent = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
+      }
+    })();
   </script>
 </body>
 </html>
