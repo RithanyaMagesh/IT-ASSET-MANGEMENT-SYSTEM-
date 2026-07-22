@@ -692,7 +692,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Category *</label>
                 <select name="category" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
-                  {% for cat in ["Laptop","Desktop","Monitor","Printer","Network","Server","Mobile"] %}
+                  {% for cat in ["Workstation","Printer / MFP & Scan","USB / Storage Device","Laptop","Desktop","Monitor","Network","Server","Mobile"] %}
                   <option value="{{ cat }}" {% if asset.category == cat %}selected{% endif %}>{{ cat }}</option>
                   {% endfor %}
                 </select>
@@ -755,11 +755,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             <!-- Optional Additional Fields -->
             <div id="additional-details" style="display: none; margin-top: 20px;">
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;"><div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Make *</label>
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor *</label>
                 <input type="text" name="monitor_make" value="{{ asset.monitor_make }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Serial No *</label>
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Sl.No *</label>
                 <input type="text" name="monitor_serial_no" value="{{ asset.monitor_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
@@ -769,8 +769,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
 
                 <div>
-                  <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">System Serial No</label>
-                  <input type="text" name="system_serial_no" value="{{ asset.system_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                  <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Workstation Serial No</label>
+                  <input type="text" name="workstation_serial_no" value="{{ asset.workstation_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
                 </div>
                 <div>
                   <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Host Name</label>

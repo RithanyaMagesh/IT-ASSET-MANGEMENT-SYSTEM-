@@ -761,7 +761,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Category *</label>
                 <select name="category" id="asset-category" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none; transition: all 0.2s ease;">
                   <option value="">Select category...</option>
-                  <option value="System">System</option>
+                  <option value="Workstation">Workstation</option>
                   <option value="Printer / MFP & Scan">Printer / MFP & Scan</option>
                   <option value="USB / Storage Device">USB / Storage Device</option>
                   <option value="Laptop">Laptop</option>
@@ -917,22 +917,26 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     const inputStyle = 'width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;';
     const labelStyle = 'display:block; font-size:10px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);';
 
-    function createInput(name, labelText, type='text', placeholder='', subLabel='') {
+    function createInput(name, labelText, type='text', placeholder='', subLabel='', required=false) {
       let subHtml = subLabel ? `<span style="opacity:0.6; font-size:9px; text-transform:none; margin-left:4px;">${subLabel}</span>` : '';
+      let reqHtml = required ? ' <span style="color:var(--status-critical);">*</span>' : '';
+      let reqAttr = required ? 'required' : '';
       return `
         <div>
-          <label style="${labelStyle}">${labelText}${subHtml}</label>
-          <input type="${type}" name="${name}" placeholder="${placeholder}" style="${inputStyle}">
+          <label style="${labelStyle}">${labelText}${reqHtml}${subHtml}</label>
+          <input type="${type}" name="${name}" placeholder="${placeholder}" style="${inputStyle}" ${reqAttr}>
         </div>
       `;
     }
 
-    function createSelect(name, labelText, options) {
+    function createSelect(name, labelText, options, required=false) {
+      let reqHtml = required ? ' <span style="color:var(--status-critical);">*</span>' : '';
+      let reqAttr = required ? 'required' : '';
       let optsHtml = options.map(opt => `<option value="${opt}">${opt}</option>`).join('');
       return `
         <div>
-          <label style="${labelStyle}">${labelText}</label>
-          <select name="${name}" style="${inputStyle}">
+          <label style="${labelStyle}">${labelText}${reqHtml}</label>
+          <select name="${name}" style="${inputStyle}" ${reqAttr}>
             <option value="">Select...</option>
             ${optsHtml}
           </select>
@@ -941,8 +945,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
 
     const fieldConfigs = {
-      'System': () => [
-        createInput('system_serial_no', 'System Serial No', 'text', '', '(editing in admin)'),
+      'Workstation': () => [
+        createInput('monitor_make', 'Monitor', 'text', '', '', true),
+        createInput('monitor_serial_no', 'Monitor Sl.No', 'text', '', '', true),
+        createInput('workstation_serial_no', 'Workstation Serial No', 'text', '', '(editing in admin)'),
         createInput('sl_no', 'Sl.no'),
         createInput('asset_owner_pl_no', 'Asset Owner PL No'),
         createInput('host_name', 'Host Name'),

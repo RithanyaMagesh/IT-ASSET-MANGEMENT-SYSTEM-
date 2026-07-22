@@ -838,7 +838,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
           <div id="additional-details-view" style="display: none; margin-top: 20px;">
             <div class="info-grid">
-              <div class="info-cell"><div class="info-label">System Serial No</div><div class="info-value">{{ asset.system_serial_no or "N/A" }}</div></div>
+              <div class="info-cell"><div class="info-label">Workstation Serial No</div><div class="info-value">{{ asset.workstation_serial_no or asset.system_serial_no or "N/A" }}</div></div>
               <div class="info-cell"><div class="info-label">Host Name</div><div class="info-value">{{ asset.host_name or "N/A" }}</div></div>
               <div class="info-cell"><div class="info-label">Group Name</div><div class="info-value">{{ asset.group_name or "N/A" }}</div></div>
               <div class="info-cell"><div class="info-label">Division</div><div class="info-value">{{ asset.division or "N/A" }}</div></div>

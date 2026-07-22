@@ -217,7 +217,7 @@ function initDB() {
                     'asset_owner_pl_no TEXT',
                     'asset_usage_status TEXT',
                     'in_warranty_status TEXT',
-                    'system_serial_no TEXT',
+                    'workstation_serial_no TEXT',
                     'host_name TEXT',
                     'group_name TEXT',
                     'division TEXT',
@@ -238,6 +238,10 @@ function initDB() {
                     if (err) return reject(err);
                     const existingColumns = rows.map(r => r.name);
                     const pendingMigrations = [];
+                    
+                    if (existingColumns.includes('system_serial_no') && !existingColumns.includes('workstation_serial_no')) {
+                        pendingMigrations.push(`ALTER TABLE assets RENAME COLUMN system_serial_no TO workstation_serial_no`);
+                    }
                     
                     newColumns.forEach(colDef => {
                         const colName = colDef.split(' ')[0];
@@ -261,6 +265,10 @@ function initDB() {
                     db.all("PRAGMA table_info(asset_archive)", (err, rowsArchive) => {
                         if (err) return reject(err);
                         const existingArchiveCols = rowsArchive.map(r => r.name);
+                        
+                        if (existingArchiveCols.includes('system_serial_no') && !existingArchiveCols.includes('workstation_serial_no')) {
+                            pendingMigrations.push(`ALTER TABLE asset_archive RENAME COLUMN system_serial_no TO workstation_serial_no`);
+                        }
                         
                         newColumns.forEach(colDef => {
                             const colName = colDef.split(' ')[0];
@@ -321,6 +329,10 @@ function initDB() {
                                         if (!existingRequestCols.includes('fulfilled_asset_id')) {
                                             pendingMigrations.push(`ALTER TABLE requests ADD COLUMN fulfilled_asset_id TEXT`);
                                         }
+                                        
+                                        pendingMigrations.push(`UPDATE assets SET category = 'Workstation' WHERE category = 'System'`);
+                                        pendingMigrations.push(`UPDATE asset_archive SET category = 'Workstation' WHERE category = 'System'`);
+                                        pendingMigrations.push(`UPDATE requests SET category = 'Workstation' WHERE category = 'System'`);
                                         
                                         const runMigrations = () => {
                                             if (pendingMigrations.length === 0) return Promise.resolve();

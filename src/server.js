@@ -178,7 +178,7 @@ function normalizeWarrantyFields({ hasWarranty, warrantyExpiryDate, warranty_dat
 const ASSET_ARCHIVE_INSERT_SQL = `
     INSERT INTO asset_archive (id, original_asset_id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status, archived_by, reason,
     sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-    system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+    workstation_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
     network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, hasWarranty, warrantyExpiryDate, source_type, source_user_id)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?)
 `;
@@ -233,7 +233,7 @@ function buildAssetArchiveValues(asset, archivedBy, reason, archivedStatus = 're
         asset.category, asset.purchase_date, asset.warranty_date, asset.purchase_cost,
         asset.department, asset.location, archivedStatus, archivedBy, reason,
         asset.sl_no, asset.monitor_make, asset.monitor_serial_no, asset.asset_owner_pl_no, asset.asset_usage_status, asset.in_warranty_status,
-        asset.system_serial_no, asset.host_name, asset.group_name, asset.division, asset.user_name, asset.designation, asset.ip_address, asset.mac_address,
+        asset.workstation_serial_no || asset.system_serial_no || null, asset.host_name, asset.group_name, asset.division, asset.user_name, asset.designation, asset.ip_address, asset.mac_address,
         asset.network_type, asset.drona_domain, asset.os_version, asset.antivirus_status, asset.usb_status, asset.admin_privilege,
         asset.hasWarranty || 0, asset.warrantyExpiryDate || null, asset.source_type || null, asset.source_user_id || null
     ];
@@ -1382,7 +1382,7 @@ app.get('/inventory/export', requireAuth, async (req, res) => {
  */
 app.get('/assets/import-template', requireAuth, async (req, res) => {
     const ws_data = [
-        ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'system_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
+        ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'workstation_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
     ];
     const buf = await buildExcelBuffer('Template', ws_data);
     res.setHeader('Content-Disposition', 'attachment; filename="asset_import_template.xlsx"');
@@ -1428,9 +1428,12 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
         let { 
             asset_tag, brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
             sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-            system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+            system_serial_no, workstation_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
             network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, owner_email
         } = row;
+
+        workstation_serial_no = workstation_serial_no || system_serial_no;
+        if (category === 'System') category = 'Workstation';
 
         asset_tag = asset_tag ? String(asset_tag).trim() : '';
         serial_number = serial_number ? String(serial_number).trim() : '';
@@ -1528,14 +1531,14 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                 await tx.run(
                     `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
                     sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-                    system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                    workstation_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
                     network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate, source_type, source_user_id)
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?, ?, ?)`,
                     [id, asset_tag, brand || 'Unknown', model || 'Unknown', serial_number, category || 'Other',
                      purchase_date || null, warranty_date || null,
                      parseFloat(purchase_cost) || 0, department || 'Unknown', location || 'Unknown', 'pending',
                      sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-                     system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                     workstation_serial_no || null, host_name, group_name, division, user_name, designation, ip_address, mac_address,
                      network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue, source_type, req.user.id]
                 );
 
@@ -1804,11 +1807,12 @@ app.post('/assets', requireAuth, async (req, res) => {
     let { 
         asset_tag, brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
         sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-        system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+        workstation_serial_no, system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
         network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
         hasWarranty, warrantyExpiryDate
     } = req.body;
     
+    workstation_serial_no = workstation_serial_no || system_serial_no;
     asset_tag = asset_tag ? asset_tag.trim() : '';
     serial_number = serial_number ? serial_number.trim() : '';
 
@@ -1843,6 +1847,15 @@ app.post('/assets', requireAuth, async (req, res) => {
 
         if (!brand || !model) {
             return res.render('assets-new.html', { error: 'Brand and model are required.', values: req.body, req });
+        }
+
+        if (category === 'Workstation') {
+            if (!monitor_make || !String(monitor_make).trim()) {
+                return res.render('assets-new.html', { error: 'Monitor is required for Workstation.', values: req.body, req });
+            }
+            if (!monitor_serial_no || !String(monitor_serial_no).trim()) {
+                return res.render('assets-new.html', { error: 'Monitor Sl.No is required for Workstation.', values: req.body, req });
+            }
         }
 
         if (!asset_tag) {
@@ -1895,14 +1908,14 @@ app.post('/assets', requireAuth, async (req, res) => {
             await tx.run(
                 `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, purchase_date, warranty_date, purchase_cost, department, location, status,
                 sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-                system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                workstation_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
                 network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarranty, warrantyExpiryDate)
                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?,?,?,?,?,?,?,?, ?,?,?,?,?,?, ?, ?, ?)`,
                 [id, asset_tag, brand, model, serial_number, category,
                  purchase_date || null, warranty_date || null,
                  parseFloat(purchase_cost) || 0, department, location, final_status,
                  sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 workstation_serial_no || null, host_name, group_name, division, user_name, designation, ip_address, mac_address,
                  network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege, current_owner_id, hasWarrantyValue, warrantyExpiryValue]
             );
             await tx.run(
@@ -1954,12 +1967,14 @@ app.get('/assets/:id/edit', requireAuth, async (req, res) => {
 // Update Asset
 app.post('/assets/:id/edit', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') return res.status(403).send('Forbidden');
-    const { 
+    let { 
         brand, model, serial_number, category, department, location, purchase_date, warranty_date, purchase_cost, status,
         sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-        system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+        workstation_serial_no, system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
         network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege
     } = req.body;
+    
+    workstation_serial_no = workstation_serial_no || system_serial_no;
     const { hasWarrantyValue, warrantyExpiryValue } = normalizeWarrantyFields({
         hasWarranty: req.body.hasWarranty,
         warrantyExpiryDate: req.body.warrantyExpiryDate,
@@ -1968,18 +1983,31 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
     });
 
     try {
+        if (!brand || !model) {
+            throw new Error('Brand and model are required.');
+        }
+
+        if (category === 'Workstation') {
+            if (!monitor_make || !String(monitor_make).trim()) {
+                throw new Error('Monitor is required for Workstation.');
+            }
+            if (!monitor_serial_no || !String(monitor_serial_no).trim()) {
+                throw new Error('Monitor Sl.No is required for Workstation.');
+            }
+        }
+
         await transaction(async (tx) => {
             await tx.run(
                 `UPDATE assets SET brand=?, model=?, serial_number=?, category=?, department=?, location=?,
                  purchase_date=?, warranty_date=?, purchase_cost=?, status=?, hasWarranty=?, warrantyExpiryDate=?,
                  sl_no=?, monitor_make=?, monitor_serial_no=?, asset_owner_pl_no=?, asset_usage_status=?, in_warranty_status=?,
-                 system_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
+                 workstation_serial_no=?, host_name=?, group_name=?, division=?, user_name=?, designation=?, ip_address=?, mac_address=?,
                  network_type=?, drona_domain=?, os_version=?, antivirus_status=?, usb_status=?, admin_privilege=?
                  WHERE id=?`,
                 [brand, model, serial_number, category, department, location,
                  purchase_date || null, warranty_date || null, parseFloat(purchase_cost) || 0, status, hasWarrantyValue, warrantyExpiryValue,
                  sl_no, monitor_make, monitor_serial_no, asset_owner_pl_no, asset_usage_status, in_warranty_status,
-                 system_serial_no, host_name, group_name, division, user_name, designation, ip_address, mac_address,
+                 workstation_serial_no || null, host_name, group_name, division, user_name, designation, ip_address, mac_address,
                  network_type, drona_domain, os_version, antivirus_status, usb_status, admin_privilege,
                  req.params.id]
             );

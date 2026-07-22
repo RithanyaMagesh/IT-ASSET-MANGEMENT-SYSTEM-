@@ -113,7 +113,7 @@ Stores physical hardware items, virtual machines, network equipment, and softwar
   * `brand` (`TEXT NOT NULL`): Manufacturer (e.g. Dell, Apple, Lenovo).
   * `model` (`TEXT NOT NULL`): Equipment model name.
   * `serial_number` (`TEXT UNIQUE NOT NULL`): Hardware serial number.
-  * `category` (`TEXT NOT NULL`): Asset category (`Laptop`, `Desktop`, `Monitor`, `Server`, `Mobile`, etc.).
+  * `category` (`TEXT NOT NULL`): Asset category (`Workstation`, `Laptop`, `Desktop`, `Monitor`, `Server`, `Mobile`, etc.).
   * `purchase_date` (`DATE`): Date equipment was acquired.
   * `warranty_date` (`DATE`): Baseline warranty expiry.
   * `hasWarranty` (`INTEGER DEFAULT 0`): Boolean flag (0 = No, 1 = Yes).
@@ -124,7 +124,7 @@ Stores physical hardware items, virtual machines, network equipment, and softwar
   * `status` (`TEXT NOT NULL DEFAULT 'available'`): Lifecycle state (`available`, `assigned`, `maintenance`, `archived`, `lost_stolen`).
   * `current_owner_id` (`TEXT`): FK to employee currently possessing the asset.
   * **Technical Specs & Network Attributes:**
-    * `sl_no`, `monitor_make`, `monitor_serial_no`, `asset_owner_pl_no`, `asset_usage_status`, `in_warranty_status`, `system_serial_no`, `host_name`, `group_name`, `division`, `user_name`, `designation`, `ip_address`, `mac_address`, `network_type`, `drona_domain`, `os_version`, `antivirus_status`, `usb_status`, `admin_privilege`.
+    * `sl_no`, `monitor_make`, `monitor_serial_no`, `asset_owner_pl_no`, `asset_usage_status`, `in_warranty_status`, `workstation_serial_no`, `host_name`, `group_name`, `division`, `user_name`, `designation`, `ip_address`, `mac_address`, `network_type`, `drona_domain`, `os_version`, `antivirus_status`, `usb_status`, `admin_privilege`.
   * `source_type` (`TEXT`): Import source tracking (`excel`, `manual`, `api`).
   * `source_user_id` (`TEXT`): User who created the record.
   * `created_at` (`DATETIME DEFAULT CURRENT_TIMESTAMP`)
