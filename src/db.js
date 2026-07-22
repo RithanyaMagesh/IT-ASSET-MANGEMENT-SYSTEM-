@@ -241,6 +241,7 @@ function initDB() {
                     
                     if (existingColumns.includes('system_serial_no') && !existingColumns.includes('workstation_serial_no')) {
                         pendingMigrations.push(`ALTER TABLE assets RENAME COLUMN system_serial_no TO workstation_serial_no`);
+                        existingColumns.push('workstation_serial_no');
                     }
                     
                     newColumns.forEach(colDef => {
@@ -268,6 +269,7 @@ function initDB() {
                         
                         if (existingArchiveCols.includes('system_serial_no') && !existingArchiveCols.includes('workstation_serial_no')) {
                             pendingMigrations.push(`ALTER TABLE asset_archive RENAME COLUMN system_serial_no TO workstation_serial_no`);
+                            existingArchiveCols.push('workstation_serial_no');
                         }
                         
                         newColumns.forEach(colDef => {
