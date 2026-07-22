@@ -78,7 +78,8 @@ app.use(helmet({
             connectSrc: ["'self'"],
             objectSrc: ["'none'"],
             baseUri: ["'self'"],
-            frameAncestors: ["'none'"]
+            frameAncestors: ["'none'"],
+            upgradeInsecureRequests: COOKIE_SECURE ? [] : null
         }
     },
     hsts: COOKIE_SECURE ? { maxAge: 31536000, includeSubDomains: true } : false,
