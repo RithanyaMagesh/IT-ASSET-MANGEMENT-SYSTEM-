@@ -691,7 +691,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               </div>
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Category *</label>
-                <select name="category" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+                <select name="category" id="asset-category" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
                   {% for cat in ["Workstation","Printer / MFP & Scan","USB / Storage Device","Laptop","Desktop","Monitor","Network","Server","Mobile"] %}
                   <option value="{{ cat }}" {% if asset.category == cat %}selected{% endif %}>{{ cat }}</option>
                   {% endfor %}
@@ -716,6 +716,14 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Purchase Date</label>
                 <input type="date" name="purchase_date" value="{{ asset.purchase_date }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
+              </div>
+              <div id="main-monitor-container" style="display: none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor <span style="color:var(--status-critical);">*</span></label>
+                <input type="text" id="main-monitor-input" name="monitor_make" value="{{ asset.monitor_make }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+              </div>
+              <div id="main-monitor-serial-container" style="display: none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Sl.No <span style="color:var(--status-critical);">*</span></label>
+                <input type="text" id="main-monitor-serial-input" name="monitor_serial_no" value="{{ asset.monitor_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Warranty Date</label>
@@ -755,14 +763,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             <!-- Optional Additional Fields -->
             <div id="additional-details" style="display: none; margin-top: 20px;">
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;"><div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor *</label>
-                <input type="text" name="monitor_make" value="{{ asset.monitor_make }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
-              </div>
-              <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Sl.No *</label>
-                <input type="text" name="monitor_serial_no" value="{{ asset.monitor_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
-              </div>
-              <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Asset Owner and PL No *</label>
                 <input type="text" name="asset_owner_pl_no" value="{{ asset.asset_owner_pl_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
@@ -851,6 +851,41 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       el.textContent = now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).toUpperCase();
     }
   })();
+</script>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const categorySelect = document.getElementById('asset-category');
+    const monitorContainer = document.getElementById('main-monitor-container');
+    const monitorSerialContainer = document.getElementById('main-monitor-serial-container');
+    const monitorInput = document.getElementById('main-monitor-input');
+    const monitorSerialInput = document.getElementById('main-monitor-serial-input');
+
+    function toggleMonitorFields() {
+      const val = categorySelect.value;
+      if (val === 'Workstation') {
+        if (monitorContainer) monitorContainer.style.display = 'block';
+        if (monitorSerialContainer) monitorSerialContainer.style.display = 'block';
+        if (monitorInput) monitorInput.required = true;
+        if (monitorSerialInput) monitorSerialInput.required = true;
+      } else {
+        if (monitorContainer) monitorContainer.style.display = 'none';
+        if (monitorSerialContainer) monitorSerialContainer.style.display = 'none';
+        if (monitorInput) {
+          monitorInput.required = false;
+          monitorInput.value = '';
+        }
+        if (monitorSerialInput) {
+          monitorSerialInput.required = false;
+          monitorSerialInput.value = '';
+        }
+      }
+    }
+
+    if (categorySelect) {
+      categorySelect.addEventListener('change', toggleMonitorFields);
+      toggleMonitorFields(); // run initially
+    }
+  });
 </script>
 </body>
 </html>

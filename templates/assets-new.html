@@ -792,6 +792,14 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Purchase Date</label>
                 <input type="date" name="purchase_date" value="{{ values.purchase_date }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
               </div>
+              <div id="main-monitor-container" style="display: none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor <span style="color:var(--status-critical);">*</span></label>
+                <input type="text" id="main-monitor-input" name="monitor_make" value="{{ values.monitor_make }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+              </div>
+              <div id="main-monitor-serial-container" style="display: none;">
+                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Sl.No <span style="color:var(--status-critical);">*</span></label>
+                <input type="text" id="main-monitor-serial-input" name="monitor_serial_no" value="{{ values.monitor_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
+              </div>
               <div style="grid-column: 1 / -1;">
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Has Warranty?</label>
                 <div style="display:flex; gap:16px; margin-bottom: 12px;">
@@ -946,8 +954,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
     const fieldConfigs = {
       'Workstation': () => [
-        createInput('monitor_make', 'Monitor', 'text', '', '', true),
-        createInput('monitor_serial_no', 'Monitor Sl.No', 'text', '', '', true),
         createInput('workstation_serial_no', 'Workstation Serial No', 'text', '', '(editing in admin)'),
         createInput('sl_no', 'Sl.no'),
         createInput('asset_owner_pl_no', 'Asset Owner PL No'),
@@ -995,6 +1001,29 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     if (categorySelect) {
       categorySelect.addEventListener('change', function() {
         const val = this.value;
+        const monitorContainer = document.getElementById('main-monitor-container');
+        const monitorSerialContainer = document.getElementById('main-monitor-serial-container');
+        const monitorInput = document.getElementById('main-monitor-input');
+        const monitorSerialInput = document.getElementById('main-monitor-serial-input');
+
+        if (val === 'Workstation') {
+          if (monitorContainer) monitorContainer.style.display = 'block';
+          if (monitorSerialContainer) monitorSerialContainer.style.display = 'block';
+          if (monitorInput) monitorInput.required = true;
+          if (monitorSerialInput) monitorSerialInput.required = true;
+        } else {
+          if (monitorContainer) monitorContainer.style.display = 'none';
+          if (monitorSerialContainer) monitorSerialContainer.style.display = 'none';
+          if (monitorInput) {
+            monitorInput.required = false;
+            monitorInput.value = '';
+          }
+          if (monitorSerialInput) {
+            monitorSerialInput.required = false;
+            monitorSerialInput.value = '';
+          }
+        }
+
         if (fieldConfigs[val]) {
           dynamicTitle.textContent = `${val.toUpperCase()} DETAILS`;
           dynamicGrid.innerHTML = fieldConfigs[val]();
