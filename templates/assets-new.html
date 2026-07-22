@@ -856,15 +856,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <option value="Condemn" {% if curr_aus == 'Condemn' %}selected{% endif %}>Condemn</option>
                 </select>
               </div>
-              <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">In Warranty {% if user.role != 'employee' %}*{% endif %}</label>
-                <select name="in_warranty_status" {% if user.role != 'employee' %}required{% endif %} style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
-                  <option value="">Select...</option>
-                  <option value="Yes" {% set curr_warr = values.in_warranty_status if values else (asset.in_warranty_status if asset else '') %} {% if curr_warr == 'Yes' %}selected{% endif %}>Yes</option>
-                  <option value="No" {% if curr_warr == 'No' %}selected{% endif %}>No</option>
-                  <option value="In Maintenance" {% if curr_warr == 'In Maintenance' %}selected{% endif %}>In Maintenance</option>
-                </select>
-              </div>
+
             </div> <!-- Close grid -->
 
 
