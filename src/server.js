@@ -2150,7 +2150,7 @@ app.get('/users/new', requireAuth, requireAdmin, (req, res) => {
 });
 
 app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
-    let { name, email, department, role, location, phone, ext, designation, join_date, manager_id } = req.body;
+    let { name, email, department, role, location, phone, designation, join_date, manager_id } = req.body;
     location = location || "Head Office";
     try {
         const managers = await getManagers();
@@ -2189,8 +2189,8 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             await tx.run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
             
             const emp_id = uuidv4();
-            await tx.run(`INSERT INTO employees (id, user_id, name, email, phone, ext, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-                      [emp_id, user_id, name, email, phone || null, ext || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+            await tx.run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+                      [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
         });
                   
         res.redirect('/employees');
@@ -2219,7 +2219,7 @@ app.get('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
 
 app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     const { id } = req.params;
-    const { name, email, phone, ext, department, designation, location, role, status, join_date, manager_id } = req.body;
+    const { name, email, phone, department, designation, location, role, status, join_date, manager_id } = req.body;
     
     try {
         if (!name || !email || !department || !designation || !location || !role || !status) {
@@ -2244,9 +2244,9 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
             // Update employees table
             await tx.run(
                 `UPDATE employees 
-                 SET name = ?, email = ?, phone = ?, ext = ?, department = ?, designation = ?, location = ?, status = ?, join_date = ?, manager_id = ?
+                 SET name = ?, email = ?, phone = ?, department = ?, designation = ?, location = ?, status = ?, join_date = ?, manager_id = ?
                  WHERE id = ?`,
-                [name, email, phone || null, ext || null, department, designation, location, status, join_date || null, manager_id || null, id]
+                [name, email, phone || null, department, designation, location, status, join_date || null, manager_id || null, id]
             );
             
             // Update users table
@@ -3100,11 +3100,11 @@ app.get('/profile', requireAuth, async (req, res) => {
 });
 
 app.post('/profile', requireAuth, async (req, res) => {
-    const { phone, ext, emergency_contact, address } = req.body;
+    const { phone, emergency_contact, address } = req.body;
     try {
         await run(
-            `UPDATE employees SET phone=?, ext=?, emergency_contact=?, address=? WHERE user_id=?`,
-            [phone, ext || null, emergency_contact, address, req.user.id]
+            `UPDATE employees SET phone=?, emergency_contact=?, address=? WHERE user_id=?`,
+            [phone, emergency_contact, address, req.user.id]
         );
         res.redirect('/profile?success=1');
     } catch(err) {
