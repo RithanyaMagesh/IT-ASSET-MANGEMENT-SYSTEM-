@@ -2178,17 +2178,37 @@ app.get('/users/new', requireAuth, requireAdmin, (req, res) => {
 });
 
 app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
-    let { name, email, department, role, location, phone, designation, join_date, manager_id } = req.body;
+    let { name, email, department, role, location, phone, designation, join_date, manager_id,
+          employee_no, drona_id, gov_id } = req.body;
     location = location || "Head Office";
+    employee_no = employee_no ? String(employee_no).trim() : null;
+    drona_id = drona_id ? String(drona_id).trim() : null;
+    gov_id = gov_id ? String(gov_id).trim() : null;
     try {
         const managers = await getManagers();
-        if (!name || !email || !department || !role) {
-            return res.render('add-user.html', { error: 'Please fill all mandatory fields', managers });
+        if (!name || !email || !department || !role || !employee_no) {
+            return res.render('add-user.html', { error: 'Please fill all mandatory fields (including Employee ID)', managers });
         }
         if (!['employee', 'admin', 'super_admin'].includes(role) || (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin')) {
             return res.status(403).render('add-user.html', { error: 'You cannot create a user with that role', managers });
         }
-        
+
+        // Uniqueness: employee_no
+        const existingEmpNo = await get(`SELECT id FROM employees WHERE employee_no = ?`, [employee_no]);
+        if (existingEmpNo) return res.render('add-user.html', { error: `Employee ID "${employee_no}" already exists`, managers });
+
+        // Uniqueness: drona_id (if provided)
+        if (drona_id) {
+            const existingDrona = await get(`SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [drona_id]);
+            if (existingDrona) return res.render('add-user.html', { error: `DRONA ID "${drona_id}" is already in use`, managers });
+        }
+
+        // Uniqueness: gov_id (if provided)
+        if (gov_id) {
+            const existingGov = await get(`SELECT id FROM employees WHERE LOWER(gov_id) = LOWER(?)`, [gov_id]);
+            if (existingGov) return res.render('add-user.html', { error: `Govt ID "${gov_id}" is already in use`, managers });
+        }
+
         // Ensure email isn't used
         const existingEmp = await get(`SELECT id FROM employees WHERE email = ?`, [email]);
         if (existingEmp) return res.render('add-user.html', { error: 'Email already exists', managers });
@@ -2217,8 +2237,12 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             await tx.run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [user_id, finalUsername, passwordHash, role]);
             
             const emp_id = uuidv4();
-            await tx.run(`INSERT INTO employees (id, user_id, name, email, phone, department, designation, location, join_date, manager_id, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-                      [emp_id, user_id, name, email, phone || null, department, designation || null, location, join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]);
+            await tx.run(
+                `INSERT INTO employees (id, user_id, employee_no, drona_id, gov_id, name, email, phone, department, designation, location, join_date, manager_id, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [emp_id, user_id, employee_no, drona_id, gov_id, name, email, phone || null, department, designation || null, location,
+                 join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]
+            );
         });
                   
         res.redirect('/employees');
@@ -2247,17 +2271,46 @@ app.get('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
 
 app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     const { id } = req.params;
-    const { name, email, phone, department, designation, location, role, status, join_date, manager_id } = req.body;
-    
+    let { name, email, phone, department, designation, location, role, status, join_date, manager_id,
+          employee_no, drona_id, gov_id, pis_pin, title, gender, ext, dob, group_number, division_number } = req.body;
+
+    // Normalize optional strings
+    employee_no = employee_no ? String(employee_no).trim() : null;
+    drona_id = drona_id ? String(drona_id).trim() || null : null;
+    gov_id = gov_id ? String(gov_id).trim() || null : null;
+    pis_pin = pis_pin ? String(pis_pin).trim() || null : null;
+    title = title || null;
+    gender = gender || null;
+    ext = ext ? String(ext).trim() || null : null;
+    dob = dob || null;
+    group_number = group_number ? String(group_number).trim() || null : null;
+    division_number = division_number ? String(division_number).trim() || null : null;
+
     try {
-        if (!name || !email || !department || !designation || !location || !role || !status) {
-            throw new Error('Please fill all required fields');
+        if (!name || !email || !department || !designation || !location || !role || !status || !employee_no) {
+            throw new Error('Please fill all required fields (including Employee ID)');
         }
         
         if (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin') {
             throw new Error('Only a super admin can assign the Admin or Super Admin role');
         }
-        
+
+        // Uniqueness: employee_no (excluding current record)
+        const existingEmpNo = await get('SELECT id FROM employees WHERE employee_no = ? AND id != ?', [employee_no, id]);
+        if (existingEmpNo) throw new Error(`Employee ID "${employee_no}" is already in use by another employee`);
+
+        // Uniqueness: drona_id (excluding current record)
+        if (drona_id) {
+            const existingDrona = await get('SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?) AND id != ?', [drona_id, id]);
+            if (existingDrona) throw new Error(`DRONA ID "${drona_id}" is already in use by another employee`);
+        }
+
+        // Uniqueness: gov_id (excluding current record)
+        if (gov_id) {
+            const existingGov = await get('SELECT id FROM employees WHERE LOWER(gov_id) = LOWER(?) AND id != ?', [gov_id, id]);
+            if (existingGov) throw new Error(`Govt ID "${gov_id}" is already in use by another employee`);
+        }
+
         const existingEmp = await get('SELECT id FROM employees WHERE email = ? AND id != ?', [email, id]);
         if (existingEmp) {
             throw new Error('Email already in use by another employee');
@@ -2269,15 +2322,18 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
         }
         
         await transaction(async (tx) => {
-            // Update employees table
+            // Update employees table with all fields
             await tx.run(
                 `UPDATE employees 
-                 SET name = ?, email = ?, phone = ?, department = ?, designation = ?, location = ?, status = ?, join_date = ?, manager_id = ?
+                 SET name = ?, email = ?, phone = ?, department = ?, designation = ?, location = ?, status = ?, join_date = ?, manager_id = ?,
+                     employee_no = ?, drona_id = ?, gov_id = ?, pis_pin = ?, title = ?, gender = ?, ext = ?, dob = ?, group_number = ?, division_number = ?
                  WHERE id = ?`,
-                [name, email, phone || null, department, designation, location, status, join_date || null, manager_id || null, id]
+                [name, email, phone || null, department, designation, location, status, join_date || null, manager_id || null,
+                 employee_no, drona_id, gov_id, pis_pin, title, gender, ext, dob, group_number, division_number,
+                 id]
             );
             
-            // Update users table
+            // Update users table role
             if (employee.user_id) {
                 await tx.run('UPDATE users SET role = ? WHERE id = ?', [role, employee.user_id]);
             }
@@ -2287,7 +2343,8 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Error updating employee:', err);
         const managers = (await getManagers().catch(() => [])).filter(m => m.id !== id);
-        const employee = { id, name, email, phone, department, designation, location, role, status, join_date, manager_id };
+        const employee = { id, name, email, phone, department, designation, location, role, status, join_date, manager_id,
+                          employee_no, drona_id, gov_id, pis_pin, title, gender, ext, dob, group_number, division_number };
         res.render('edit-employee.html', { employee, managers, error: err.message, user: req.user });
     }
 });

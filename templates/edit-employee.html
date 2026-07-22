@@ -815,6 +815,74 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 </div>
               </div>
 
+              <!-- Extended Organizational Fields -->
+              <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border, #333);">
+                <h3 style="font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); margin-bottom: 16px; font-family: var(--font-data, monospace);">Organizational Details</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label>Employee ID <span class="">*</span></label>
+                    <input type="text" name="employee_no" class="form-control" placeholder="Employee ID" value="{{ employee.employee_no or '' }}" required>
+                  </div>
+
+                  <div class="form-group">
+                    <label>DRONA ID</label>
+                    <input type="text" name="drona_id" class="form-control" placeholder="DRONA ID" value="{{ employee.drona_id or '' }}">
+                  </div>
+
+                  <div class="form-group">
+                    <label>Govt ID</label>
+                    <input type="text" name="gov_id" class="form-control" placeholder="Govt ID" value="{{ employee.gov_id or '' }}">
+                  </div>
+
+                  <div class="form-group">
+                    <label>PIS PIN</label>
+                    <input type="text" name="pis_pin" class="form-control" placeholder="PIS PIN" value="{{ employee.pis_pin or '' }}">
+                  </div>
+
+                  <div class="form-group">
+                    <label>Title</label>
+                    <select name="title" class="form-control">
+                      <option value="">Select Title</option>
+                      <option value="Mr" {% if employee.title == 'Mr' %}selected{% endif %}>Mr</option>
+                      <option value="Mrs" {% if employee.title == 'Mrs' %}selected{% endif %}>Mrs</option>
+                      <option value="Ms" {% if employee.title == 'Ms' %}selected{% endif %}>Ms</option>
+                      <option value="Dr" {% if employee.title == 'Dr' %}selected{% endif %}>Dr</option>
+                      <option value="Prof" {% if employee.title == 'Prof' %}selected{% endif %}>Prof</option>
+                    </select>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Gender</label>
+                    <select name="gender" class="form-control">
+                      <option value="">Select Gender</option>
+                      <option value="Male" {% if employee.gender == 'Male' %}selected{% endif %}>Male</option>
+                      <option value="Female" {% if employee.gender == 'Female' %}selected{% endif %}>Female</option>
+                      <option value="Other" {% if employee.gender == 'Other' %}selected{% endif %}>Other</option>
+                    </select>
+                  </div>
+
+                  <div class="form-group">
+                    <label>Extension (Ext)</label>
+                    <input type="text" name="ext" class="form-control" placeholder="e.g. 1234" value="{{ employee.ext or '' }}">
+                  </div>
+
+                  <div class="form-group">
+                    <label>Date of Birth</label>
+                    <input type="date" name="dob" class="form-control" value="{{ employee.dob or '' }}">
+                  </div>
+
+                  <div class="form-group">
+                    <label>Group Number</label>
+                    <input type="text" name="group_number" class="form-control" placeholder="Group Number" value="{{ employee.group_number or '' }}">
+                  </div>
+
+                  <div class="form-group">
+                    <label>Division Number</label>
+                    <input type="text" name="division_number" class="form-control" placeholder="Division Number" value="{{ employee.division_number or '' }}">
+                  </div>
+                </div>
+              </div>
+
               <div class="form-actions mt-4">
                 <a href="/employee-profile?id={{ employee.id }}" class="btn btn-outline" style="text-decoration:none; margin-right: 8px;">Cancel</a>
                 <button type="submit" class="btn btn-primary">Save Changes</button>
