@@ -646,8 +646,12 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                     <input type="email" class="form-control" value="{{ employee.email }}" disabled>
                   </div>
                   <div class="form-group">
+                    <label>Mobile Number</label>
+                    <input type="tel" name="phone" class="form-control" value="{{ employee.phone or '' }}" disabled id="phoneInput" placeholder="e.g. 9876543210" pattern="[0-9]{10}" minlength="10" maxlength="10">
+                  </div>
+                  <div class="form-group">
                     <label>Phone / Extension Number</label>
-                    <input type="tel" name="phone" class="form-control" value="{{ employee.phone or '' }}" disabled id="phoneInput" placeholder="e.g. 1234" pattern="[0-9]{4}" minlength="4" maxlength="4">
+                    <input type="tel" name="ext" class="form-control" value="{{ employee.ext or '' }}" disabled id="extInput" placeholder="e.g. 1234" pattern="[0-9]{4}" minlength="4" maxlength="4">
                   </div>
                   <div class="form-group">
                     <label>Emergency Contact</label>
@@ -701,6 +705,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           function toggleEdit() {
             isEditing = !isEditing;
             document.getElementById('phoneInput').disabled = !isEditing;
+            document.getElementById('extInput').disabled = !isEditing;
             document.getElementById('emergencyInput').disabled = !isEditing;
             document.getElementById('addressInput').disabled = !isEditing;
             document.getElementById('saveActions').style.display = isEditing ? 'flex' : 'none';
