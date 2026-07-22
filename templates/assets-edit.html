@@ -725,10 +725,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Sl.No <span style="color:var(--status-critical);">*</span></label>
                 <input type="text" id="main-monitor-serial-input" name="monitor_serial_no" value="{{ asset.monitor_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
-              <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Warranty Date</label>
-                <input type="date" name="warranty_date" value="{{ asset.warranty_date }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
-              </div>
+
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Purchase Cost (₹)</label>
                 <input type="number" name="purchase_cost" step="0.01" value="{{ asset.purchase_cost }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
@@ -741,15 +738,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <option value="Condemn" {% if asset.asset_usage_status == 'Condemn' %}selected{% endif %}>Condemn</option>
                 </select>
               </div>
-              <div>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">In Warranty *</label>
-                <select name="in_warranty_status" required style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
-                  <option value="">Select...</option>
-                  <option value="Yes" {% if asset.in_warranty_status == 'Yes' %}selected{% endif %}>Yes</option>
-                  <option value="No" {% if asset.in_warranty_status == 'No' %}selected{% endif %}>No</option>
-                  <option value="In Maintenance" {% if asset.in_warranty_status == 'In Maintenance' %}selected{% endif %}>In Maintenance</option>
-                </select>
-              </div>
+
 
 
 

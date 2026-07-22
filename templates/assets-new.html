@@ -800,47 +800,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Monitor Sl.No <span style="color:var(--status-critical);">*</span></label>
                 <input type="text" id="main-monitor-serial-input" name="monitor_serial_no" value="{{ values.monitor_serial_no }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-ui); font-size:14px; outline:none;">
               </div>
-              <div style="grid-column: 1 / -1;">
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Has Warranty?</label>
-                <div style="display:flex; gap:16px; margin-bottom: 12px;">
-                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                    <input type="radio" name="hasWarranty" value="1" id="hasWarrantyYes" {% if values.hasWarranty == '1' %}checked{% endif %} style="accent-color: var(--accent-amber);">
-                    <span style="font-size:14px;">Yes</span>
-                  </label>
-                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                    <input type="radio" name="hasWarranty" value="0" id="hasWarrantyNo" {% if values.hasWarranty != '1' %}checked{% endif %} style="accent-color: var(--accent-amber);">
-                    <span style="font-size:14px;">No</span>
-                  </label>
-                </div>
-              </div>
-              <div id="warrantyDateContainer" {% if values.hasWarranty != '1' %}style="display:none;"{% endif %}>
-                <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Warranty Expiry Date <span style="color:var(--status-critical);">*</span></label>
-                <input type="date" id="warrantyExpiryDate" name="warrantyExpiryDate" value="{{ values.warrantyExpiryDate }}" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
-              </div>
-              
-              <script>
-                document.addEventListener('DOMContentLoaded', function() {
-                  const yesRadio = document.getElementById('hasWarrantyYes');
-                  const noRadio = document.getElementById('hasWarrantyNo');
-                  const dateContainer = document.getElementById('warrantyDateContainer');
-                  const dateInput = document.getElementById('warrantyExpiryDate');
-
-                  function toggleWarrantyDate() {
-                    if (yesRadio.checked) {
-                      dateContainer.style.display = 'block';
-                      dateInput.required = true;
-                    } else {
-                      dateContainer.style.display = 'none';
-                      dateInput.required = false;
-                      dateInput.value = '';
-                    }
-                  }
-
-                  yesRadio.addEventListener('change', toggleWarrantyDate);
-                  noRadio.addEventListener('change', toggleWarrantyDate);
-                  toggleWarrantyDate(); // initialize
-                });
-              </script>
               <div>
                 <label style="display:block; font-size:12px; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.08em; margin-bottom:8px; font-family:var(--font-data);">Purchase Cost (₹)</label>
                 <input type="number" name="purchase_cost" step="0.01" value="{{ values.purchase_cost }}" placeholder="0.00" style="width:100%; background:var(--bg-raised); border:1px solid var(--border); color:var(--text-primary); padding:10px 14px; border-radius:var(--radius-input); font-family:var(--font-data); font-size:14px; outline:none;">
