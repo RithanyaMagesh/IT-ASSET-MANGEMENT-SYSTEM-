@@ -881,7 +881,31 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                     <input type="text" name="division_number" class="form-control" placeholder="Division Number" value="{{ employee.division_number or '' }}">
                   </div>
                 </div>
+                </div>
+            </div>
+
+            <!-- Security Management Section (admin-only, BUG 8 FIX: uses JS fetch, NOT a form field) -->
+            {% if user.role != 'employee' %}
+            <div style="border-top: 1px solid var(--border); margin-top: 32px; padding-top: 24px;">
+              <h3 class="card-title" style="margin-bottom: 8px;">Security Management</h3>
+              <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 16px;">
+                Reset this employee's account password. They will be required to change it on next login.
+              </p>
+              <div style="display: flex; gap: 8px;">
+                <button type="button" class="btn btn-outline"
+                  onclick="openEditResetModal('default')"
+                  style="font-size: 13px; border-color: var(--accent-amber); color: var(--accent-amber); display: inline-flex; align-items: center; gap: 6px;">
+                  <i data-lucide="key-round" width="14"></i> Reset to Default Password
+                </button>
+                <button type="button" class="btn btn-outline"
+                  onclick="openEditResetModal('custom')"
+                  style="font-size: 13px; display: inline-flex; align-items: center; gap: 6px;">
+                  <i data-lucide="key-square" width="14"></i> Set Custom Password
+                </button>
               </div>
+              <div id="edit-rp-feedback" style="display:none; margin-top:12px; padding:10px 14px; border-radius:var(--radius-card); font-size:13px;"></div>
+            </div>
+            {% endif %}
 
               <div class="form-actions mt-4">
                 <a href="/employee-profile?id={{ employee.id }}" class="btn btn-outline" style="text-decoration:none; margin-right: 8px;">Cancel</a>
@@ -939,5 +963,70 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       }
     })();
   </script>
+
+  {% if user.role != 'employee' %}
+  <script>
+    const EDIT_EMPLOYEE_ID = '{{ employee.id }}';
+
+    async function openEditResetModal(mode) {
+      const feedback = document.getElementById('edit-rp-feedback');
+      feedback.style.display = 'none';
+      feedback.textContent = '';
+
+      let passwordToSet = null;
+      let resetToDefault = false;
+
+      if (mode === 'default') {
+        if (!confirm('Reset this employee\'s password to the system default password?\nThey will be required to change it on next login.')) return;
+        resetToDefault = true;
+      } else {
+        const pw = prompt('Enter a custom temporary password (minimum 8 characters):');
+        if (!pw) return; // User cancelled
+        if (pw.length < 8) {
+          showEditFeedback('error', 'Password must be at least 8 characters.');
+          return;
+        }
+        passwordToSet = pw;
+        resetToDefault = false;
+      }
+
+      try {
+        const body = { employeeId: EDIT_EMPLOYEE_ID, resetToDefault };
+        if (passwordToSet) body.newPassword = passwordToSet;
+
+        const res  = await fetch('/api/admin/change-user-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          showEditFeedback('success', '✓ Password reset successfully. User will be prompted to change it on next login.');
+        } else {
+          showEditFeedback('error', data.error || 'Failed to reset password.');
+        }
+      } catch (err) {
+        showEditFeedback('error', 'Network error. Please try again.');
+      }
+    }
+
+    function showEditFeedback(type, msg) {
+      const fb = document.getElementById('edit-rp-feedback');
+      if (type === 'success') {
+        fb.style.background = 'rgba(34,197,94,0.1)';
+        fb.style.borderLeft = '4px solid var(--status-active)';
+        fb.style.color = 'var(--status-active)';
+      } else {
+        fb.style.background = 'rgba(239,68,68,0.1)';
+        fb.style.borderLeft = '4px solid var(--status-critical)';
+        fb.style.color = 'var(--status-critical)';
+      }
+      fb.textContent = msg;
+      fb.style.display = 'block';
+      fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  </script>
+  {% endif %}
 </body>
 </html>

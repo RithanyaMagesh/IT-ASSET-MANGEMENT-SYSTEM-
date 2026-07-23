@@ -651,9 +651,14 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               </div>
             </div>
             {% if user.role != 'employee' %}
-            <a href="/employees/{{ employee.id }}/edit" class="btn btn-outline" style="padding: 8px 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
-              <i data-lucide="edit-3" width="14"></i> Edit Employee
-            </a>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <button class="btn btn-outline" onclick="openResetModal()" style="padding: 8px 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent-amber); color: var(--accent-amber);">
+                <i data-lucide="key-round" width="14"></i> Reset Password
+              </button>
+              <a href="/employees/{{ employee.id }}/edit" class="btn btn-outline" style="padding: 8px 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
+                <i data-lucide="edit-3" width="14"></i> Edit Employee
+              </a>
+            </div>
             {% endif %}
           </div>
         </div>
@@ -773,6 +778,57 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     </main>
   </div>
 
+  <!-- ===================== Reset Password Modal ===================== -->
+  {% if user.role != 'employee' %}
+  <div id="reset-pw-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:1000; align-items:center; justify-content:center;">
+    <div style="background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-modal); padding:32px; width:100%; max-width:480px; box-shadow:0 24px 64px rgba(0,0,0,0.5);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">
+        <h3 style="font-family:var(--font-display); font-size:18px; color:var(--text-primary);">Reset Password</h3>
+        <button onclick="closeResetModal()" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:4px;">
+          <i data-lucide="x" width="20"></i>
+        </button>
+      </div>
+
+      <p style="font-size:13px; color:var(--text-secondary); margin-bottom:20px;">
+        Resetting password for <strong style="color:var(--text-primary);">{{ employee.name }}</strong>.
+        The user will be prompted to change their password on next login.
+      </p>
+
+      <!-- Mode selector -->
+      <div style="display:flex; gap:8px; margin-bottom:20px;">
+        <button id="mode-default" class="btn btn-primary" onclick="setMode('default')" style="flex:1; font-size:13px;">
+          Reset to Default Password
+        </button>
+        <button id="mode-custom" class="btn btn-outline" onclick="setMode('custom')" style="flex:1; font-size:13px;">
+          Set Custom Password
+        </button>
+      </div>
+
+      <!-- Custom password fields (hidden by default) -->
+      <div id="custom-pw-fields" style="display:none; margin-bottom:20px;">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label for="rp-new-pw">New Temporary Password <span style="color:var(--text-disabled);font-size:11px;">(min 8 chars)</span></label>
+          <div class="pw-wrap" style="position:relative;">
+            <input type="password" id="rp-new-pw" class="form-control" placeholder="Enter temporary password" autocomplete="new-password" style="padding-right:40px;">
+            <button type="button" onclick="togglePwField('rp-new-pw', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-secondary);cursor:pointer;">
+              <i data-lucide="eye" width="16"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="rp-feedback" style="display:none; margin-bottom:16px; padding:10px 14px; border-radius:var(--radius-card); font-size:13px;"></div>
+
+      <div style="display:flex; gap:8px; justify-content:flex-end;">
+        <button class="btn btn-outline" onclick="closeResetModal()" style="font-size:13px;">Cancel</button>
+        <button id="rp-confirm-btn" class="btn btn-primary" onclick="confirmReset()" style="font-size:13px; background:var(--accent-amber); border-color:var(--accent-amber); color:#000;">
+          <i data-lucide="key-round" width="14"></i> Confirm Reset
+        </button>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   <script>
     lucide.createIcons();
   </script>
@@ -786,5 +842,119 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     }
   })();
 </script>
-</body>
-</html>
+
+{% if user.role != 'employee' %}
+<script>
+  const EMPLOYEE_ID = '{{ employee.id }}';
+  let resetMode = 'default';
+
+  function openResetModal() {
+    setMode('default');
+    document.getElementById('rp-new-pw') && (document.getElementById('rp-new-pw').value = '');
+    hideFeedback();
+    const modal = document.getElementById('reset-pw-modal');
+    modal.style.display = 'flex';
+    lucide.createIcons();
+  }
+
+  function closeResetModal() {
+    document.getElementById('reset-pw-modal').style.display = 'none';
+  }
+
+  function setMode(mode) {
+    resetMode = mode;
+    const customFields = document.getElementById('custom-pw-fields');
+    const btnDefault   = document.getElementById('mode-default');
+    const btnCustom    = document.getElementById('mode-custom');
+    if (mode === 'default') {
+      customFields.style.display = 'none';
+      btnDefault.className = 'btn btn-primary';
+      btnCustom.className  = 'btn btn-outline';
+    } else {
+      customFields.style.display = 'block';
+      btnDefault.className = 'btn btn-outline';
+      btnCustom.className  = 'btn btn-primary';
+    }
+    hideFeedback();
+  }
+
+  function togglePwField(fieldId, btn) {
+    const input = document.getElementById(fieldId);
+    const isText = input.type === 'text';
+    input.type = isText ? 'password' : 'text';
+    btn.querySelector('i').setAttribute('data-lucide', isText ? 'eye' : 'eye-off');
+    lucide.createIcons();
+  }
+
+  function hideFeedback() {
+    const fb = document.getElementById('rp-feedback');
+    fb.style.display = 'none';
+    fb.textContent = '';
+    fb.style.background = '';
+    fb.style.borderLeft = '';
+    fb.style.color = '';
+  }
+
+  function showRpFeedback(type, msg) {
+    const fb = document.getElementById('rp-feedback');
+    if (type === 'success') {
+      fb.style.background = 'rgba(34,197,94,0.1)';
+      fb.style.borderLeft = '4px solid var(--status-active)';
+      fb.style.color = 'var(--status-active)';
+    } else {
+      fb.style.background = 'rgba(239,68,68,0.1)';
+      fb.style.borderLeft = '4px solid var(--status-critical)';
+      fb.style.color = 'var(--status-critical)';
+    }
+    fb.textContent = msg;
+    fb.style.display = 'block';
+  }
+
+  async function confirmReset() {
+    const btn = document.getElementById('rp-confirm-btn');
+    hideFeedback();
+
+    const body = { employeeId: EMPLOYEE_ID };
+    if (resetMode === 'default') {
+      body.resetToDefault = true;
+    } else {
+      const pw = document.getElementById('rp-new-pw').value;
+      if (!pw || pw.length < 8) {
+        return showRpFeedback('error', 'Custom password must be at least 8 characters.');
+      }
+      body.newPassword = pw;
+      body.resetToDefault = false;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Processing...';
+
+    try {
+      const res  = await fetch('/api/admin/change-user-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        showRpFeedback('success', '✓ ' + data.message);
+        setTimeout(closeResetModal, 2500);
+      } else {
+        showRpFeedback('error', data.error || 'Failed to reset password.');
+      }
+    } catch (err) {
+      showRpFeedback('error', 'Network error. Please try again.');
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="key-round" width="14"></i> Confirm Reset';
+      lucide.createIcons();
+    }
+  }
+
+  // Close modal when clicking backdrop
+  document.getElementById('reset-pw-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeResetModal();
+  });
+</script>
+{% endif %}

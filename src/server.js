@@ -62,6 +62,16 @@ const loginLimiter = rateLimit({
     skipSuccessfulRequests: true
 });
 
+// Rate limiter for password-change endpoints to prevent brute-force current-password probing
+const passwordChangeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes window
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many password change attempts. Please try again in 15 minutes.' },
+    skipSuccessfulRequests: true
+});
+
 // Load standard global Express middlewares
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -328,6 +338,13 @@ async function getNavStats(user, employee) {
  * Authentication Middleware.
  * Decodes client-provided JWT cookies and maps the user/employee details to request context.
  */
+// Routes that are allowed even when must_change_password = 1
+const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
+    '/api/user/change-password',
+    '/profile',
+    '/logout'
+]);
+
 const requireAuth = async (req, res, next) => {
     const token = req.cookies.token;
     if (!token) return res.redirect('/login');
@@ -354,6 +371,17 @@ const requireAuth = async (req, res, next) => {
         };
         res.locals.navStats = await getNavStats(user, req.employee);
         res.locals.schemaWarnings = getSchemaWarnings();
+
+        // BUG 2 FIX: Enforce must_change_password flag.
+        // If set, only allow access to the profile and change-password endpoints.
+        if (user.must_change_password === 1 && !PASSWORD_CHANGE_ALLOWED_PATHS.has(req.path)) {
+            // For API calls return JSON; for page requests redirect to profile with a notice
+            if (req.path.startsWith('/api/')) {
+                return res.status(403).json({ success: false, error: 'You must change your password before continuing.', mustChangePassword: true });
+            }
+            return res.redirect('/profile?must_change=1');
+        }
+
         next();
     } catch (e) {
         res.clearCookie('token');
@@ -3194,6 +3222,136 @@ app.post('/profile', requireAuth, async (req, res) => {
         res.redirect('/profile?success=1');
     } catch(err) {
         res.redirect('/profile?error=' + encodeURIComponent(err.message));
+    }
+});
+
+/**
+ * POST /api/user/change-password
+ * Self-service password change for any authenticated user.
+ * Requires currentPassword, newPassword, confirmPassword.
+ * Clears must_change_password flag on success.
+ */
+app.post('/api/user/change-password', requireAuth, passwordChangeLimiter, async (req, res) => {
+    const { currentPassword, newPassword, confirmPassword } = req.body;
+
+    // Input validation
+    if (!currentPassword || !newPassword || !confirmPassword) {
+        return res.status(400).json({ success: false, error: 'All password fields are required.' });
+    }
+    if (newPassword.length < 8) {
+        return res.status(400).json({ success: false, error: 'New password must be at least 8 characters long.' });
+    }
+    if (newPassword !== confirmPassword) {
+        return res.status(400).json({ success: false, error: 'New password and confirmation do not match.' });
+    }
+
+    try {
+        // Fetch user's current hashed password
+        const userRow = await get(`SELECT id, password FROM users WHERE id = ?`, [req.user.id]);
+        if (!userRow) return res.status(404).json({ success: false, error: 'User not found.' });
+
+        // Verify current password
+        const matches = await bcrypt.compare(currentPassword, userRow.password);
+        if (!matches) {
+            console.log(`[security] failed self-service password change for user: ${req.user.id} (wrong current password)`);
+            return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
+        }
+
+        const newHash = await bcrypt.hash(newPassword, 12);
+
+        await run(
+            `UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?`,
+            [newHash, req.user.id]
+        );
+
+        console.log(`[security] self-service password change completed for user: ${req.user.id}`);
+        return res.json({ success: true, message: 'Password updated successfully.' });
+    } catch (err) {
+        console.error('Error changing password:', err);
+        return res.status(500).json({ success: false, error: 'An internal error occurred. Please try again.' });
+    }
+});
+
+/**
+ * POST /api/admin/change-user-password
+ * Admin-initiated password reset for any target employee.
+ * Accepts employeeId (employees.id), optional newPassword, and optional resetToDefault flag.
+ * Enforces role hierarchy: admin cannot reset super_admin accounts.
+ */
+app.post('/api/admin/change-user-password', requireAuth, requireAdmin, passwordChangeLimiter, async (req, res) => {
+    const { employeeId, newPassword, resetToDefault } = req.body;
+
+    if (!employeeId) {
+        return res.status(400).json({ success: false, error: 'employeeId is required.' });
+    }
+
+    // BUG 7 FIX: Resolve employee ID to user record via JOIN to avoid ID type ambiguity
+    const targetUser = await get(
+        `SELECT u.id, u.role, u.password FROM users u
+         JOIN employees e ON e.user_id = u.id
+         WHERE e.id = ?`,
+        [employeeId]
+    ).catch(() => null);
+
+    if (!targetUser) {
+        return res.status(404).json({ success: false, error: 'Employee not found or has no associated user account.' });
+    }
+
+    // BUG 1 FIX: Block self-modification via the admin endpoint
+    if (targetUser.id === req.user.id) {
+        return res.status(400).json({ success: false, error: 'Use the self-service endpoint to change your own password.' });
+    }
+
+    // BUG 5 FIX: Enforce role hierarchy — admin cannot reset super_admin
+    if (targetUser.role === 'super_admin' && req.user.role !== 'super_admin') {
+        console.log(`[security] admin ${req.user.id} attempted to reset super_admin ${targetUser.id} — blocked`);
+        return res.status(403).json({ success: false, error: 'Administrators cannot reset the password of a Super Admin account.' });
+    }
+
+    let passwordToSet;
+    if (resetToDefault) {
+        // BUG 3 FIX: Mirror the exact same prod-safe fallback pattern used in employee creation
+        const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+        passwordToSet = process.env.DEFAULT_USER_PASSWORD || (isDevOrTest ? 'Welcome123!' : null);
+        if (!passwordToSet) {
+            return res.status(500).json({ success: false, error: 'DEFAULT_USER_PASSWORD environment variable must be set in production.' });
+        }
+    } else {
+        if (!newPassword || newPassword.length < 8) {
+            return res.status(400).json({ success: false, error: 'Custom password must be at least 8 characters long.' });
+        }
+        passwordToSet = newPassword;
+    }
+
+    try {
+        const newHash = await bcrypt.hash(passwordToSet, 12);
+
+        // MISSING 1 FIX: Use transaction for atomic password + notification write
+        await transaction(async (tx) => {
+            await tx.run(
+                `UPDATE users SET password = ?, must_change_password = 1 WHERE id = ?`,
+                [newHash, targetUser.id]
+            );
+
+            // MISSING 4 FIX: Insert in-app notification for the affected user
+            await tx.run(
+                `INSERT INTO notifications (id, user_id, title, message, type) VALUES (?, ?, ?, ?, 'warning')`,
+                [
+                    uuidv4(),
+                    targetUser.id,
+                    'Password Reset by Administrator',
+                    'Your account password has been reset by an administrator. Please log in and change your password immediately.'
+                ]
+            );
+        });
+
+        // MISSING 2 FIX: Security audit log
+        console.log(`[security] admin ${req.user.id} (role: ${req.user.role}) reset password for user ${targetUser.id} (role: ${targetUser.role}). resetToDefault=${!!resetToDefault}`);
+
+        return res.json({ success: true, message: 'User password has been reset successfully. The user will be prompted to change it on next login.' });
+    } catch (err) {
+        console.error('Error resetting user password:', err);
+        return res.status(500).json({ success: false, error: 'An internal error occurred. Please try again.' });
     }
 });
 
