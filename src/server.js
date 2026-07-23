@@ -6,6 +6,7 @@ if (!process.env.NODE_ENV) {
 }
 
 const express = require('express');
+const compression = require('compression');
 const nunjucks = require('nunjucks');
 const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
@@ -73,6 +74,7 @@ const passwordChangeLimiter = rateLimit({
 });
 
 // Load standard global Express middlewares
+app.use(compression());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());

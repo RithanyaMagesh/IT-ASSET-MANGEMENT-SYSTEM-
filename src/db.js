@@ -348,28 +348,42 @@ function initDB() {
                                         
                                         runMigrations().then(() => {
                                             // Conditional Index Creation for employees
-                                            const checkAndCreateIndex = (colName, indexName) => {
-                                                return new Promise((res, rej) => {
-                                                    db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
-                                                        if (err) return rej(err);
-                                                        if (rows && rows.length > 0) {
-                                                            schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
-                                                            res();
-                                                        } else {
-                                                            db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
-                                                                if (err) rej(err);
-                                                                else res();
-                                                            });
-                                                        }
-                                                    });
-                                                });
-                                            };
-                                            
-                                            Promise.all([
-                                                checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
-                                                checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
-                                                checkAndCreateIndex('gov_id', 'idx_employees_gov_id')
-                                            ]).then(() => resolve()).catch(reject);
+                                             const checkAndCreateIndex = (colName, indexName) => {
+                                                 return new Promise((res, rej) => {
+                                                     db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
+                                                         if (err) return rej(err);
+                                                         if (rows && rows.length > 0) {
+                                                             schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
+                                                             res();
+                                                         } else {
+                                                             db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
+                                                                 if (err) rej(err);
+                                                                 else res();
+                                                             });
+                                                         }
+                                                     });
+                                                 });
+                                             };
+
+                                             const createFkIndex = (sql) => {
+                                                 return new Promise((res, rej) => {
+                                                     db.run(sql, (err) => {
+                                                         if (err) rej(err);
+                                                         else res();
+                                                     });
+                                                 });
+                                             };
+                                             
+                                             Promise.all([
+                                                 checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
+                                                 checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
+                                                 checkAndCreateIndex('gov_id', 'idx_employees_gov_id'),
+                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(current_owner_id)'),
+                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_history_asset ON asset_history(asset_id)'),
+                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_requests_employee ON requests(employee_id)'),
+                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)'),
+                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_tasks_assigned ON tasks(assigned_to)')
+                                             ]).then(() => resolve()).catch(reject);
                                         }).catch(reject);
                                     });
                                 });
