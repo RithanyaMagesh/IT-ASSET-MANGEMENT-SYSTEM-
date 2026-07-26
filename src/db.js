@@ -51,7 +51,7 @@ function initDB() {
                 id TEXT PRIMARY KEY,
                 user_id TEXT UNIQUE,
                 name TEXT NOT NULL,
-                email TEXT UNIQUE NOT NULL,
+                email TEXT UNIQUE,
                 phone TEXT,
                 department TEXT NOT NULL,
                 location TEXT NOT NULL, 
@@ -205,6 +205,15 @@ function initDB() {
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             )`);
 
+            // 12. Forms Table (Official Printable Forms)
+            db.run(`CREATE TABLE IF NOT EXISTS forms (
+                id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL,
+                filepath TEXT NOT NULL,
+                uploader_name TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )`);
+
             // 12. Additional schema migrations and dynamic columns
             db.run(`SELECT 1`, (err) => {
                 if (err) return reject(err);
@@ -291,8 +300,7 @@ function initDB() {
                             pendingMigrations.push(`ALTER TABLE asset_archive ADD COLUMN source_user_id TEXT`);
                         }
                         
-                        db.all("PRAGMA table_info(employees)", (err, empRows) => {
-                            if (err) return reject(err);
+                        const processEmployeesTable = (empRows) => {
                             const existingEmpCols = empRows.map(r => r.name);
                             if (!existingEmpCols.includes('emergency_contact')) {
                                 pendingMigrations.push(`ALTER TABLE employees ADD COLUMN emergency_contact TEXT`);
@@ -311,7 +319,74 @@ function initDB() {
                                     pendingMigrations.push(`ALTER TABLE employees ADD COLUMN ${colDef}`);
                                 }
                             });
+                        };
+
+                        db.all("PRAGMA table_info(employees)", (err, empRows) => {
+                            if (err) return reject(err);
                             
+                            const emailCol = empRows.find(r => r.name === 'email');
+                            if (emailCol && emailCol.notnull === 1) {
+                                console.log("Migrating employees table: dropping NOT NULL on email column...");
+                                const existingEmpCols = empRows.map(r => r.name);
+                                db.serialize(() => {
+                                    db.run("PRAGMA foreign_keys=OFF;");
+                                    db.run("BEGIN TRANSACTION;");
+                                    db.run(`CREATE TABLE employees_new (
+                                        id TEXT PRIMARY KEY,
+                                        user_id TEXT UNIQUE,
+                                        name TEXT NOT NULL,
+                                        email TEXT UNIQUE,
+                                        phone TEXT,
+                                        department TEXT NOT NULL,
+                                        location TEXT NOT NULL, 
+                                        designation TEXT, 
+                                        join_date TEXT, 
+                                        manager_id TEXT,
+                                        emergency_contact TEXT,
+                                        address TEXT,
+                                        status TEXT NOT NULL DEFAULT 'active',
+                                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                        employee_no TEXT,
+                                        drona_id TEXT,
+                                        gov_id TEXT,
+                                        pis_pin TEXT,
+                                        group_number TEXT,
+                                        division_number TEXT,
+                                        title TEXT,
+                                        gender TEXT,
+                                        ext TEXT,
+                                        dob DATE,
+                                        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+                                    );`);
+                                    
+                                    const allPotentialCols = [
+                                        'id', 'user_id', 'name', 'email', 'phone', 'department', 'location', 
+                                        'designation', 'join_date', 'manager_id', 'emergency_contact', 'address', 
+                                        'status', 'created_at', 'employee_no', 'drona_id', 'gov_id', 'pis_pin', 
+                                        'group_number', 'division_number', 'title', 'gender', 'ext', 'dob'
+                                    ];
+                                    const colsToCopy = allPotentialCols.filter(c => existingEmpCols.includes(c));
+                                    const colsStr = colsToCopy.join(', ');
+                                    db.run(`INSERT INTO employees_new (${colsStr}) SELECT ${colsStr} FROM employees;`);
+                                    db.run("DROP TABLE employees;");
+                                    db.run("ALTER TABLE employees_new RENAME TO employees;");
+                                    db.run("COMMIT;", (commitErr) => {
+                                        db.run("PRAGMA foreign_keys=ON;");
+                                        if (commitErr) return reject(commitErr);
+                                        db.all("PRAGMA table_info(employees)", (reQueryErr, updatedEmpRows) => {
+                                            if (reQueryErr) return reject(reQueryErr);
+                                            processEmployeesTable(updatedEmpRows);
+                                            proceedToUsers();
+                                        });
+                                    });
+                                });
+                            } else {
+                                processEmployeesTable(empRows);
+                                proceedToUsers();
+                            }
+                        });
+
+                        const proceedToUsers = () => {
                             db.all("PRAGMA table_info(users)", (err, userRows) => {
                                 if (err) return reject(err);
                                 const existingUserCols = userRows.map(r => r.name);
@@ -374,21 +449,50 @@ function initDB() {
                                                  });
                                              };
                                              
-                                             Promise.all([
-                                                 checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
-                                                 checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
-                                                 checkAndCreateIndex('gov_id', 'idx_employees_gov_id'),
-                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(current_owner_id)'),
-                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_history_asset ON asset_history(asset_id)'),
-                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_requests_employee ON requests(employee_id)'),
-                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)'),
-                                                 createFkIndex('CREATE INDEX IF NOT EXISTS idx_tasks_assigned ON tasks(assigned_to)')
-                                             ]).then(() => resolve()).catch(reject);
+                                              Promise.all([
+                                                  checkAndCreateIndex('employee_no', 'idx_employees_employee_no'),
+                                                  checkAndCreateIndex('drona_id', 'idx_employees_drona_id'),
+                                                  checkAndCreateIndex('gov_id', 'idx_employees_gov_id'),
+                                                  createFkIndex('CREATE INDEX IF NOT EXISTS idx_assets_owner ON assets(current_owner_id)'),
+                                                  createFkIndex('CREATE INDEX IF NOT EXISTS idx_history_asset ON asset_history(asset_id)'),
+                                                  createFkIndex('CREATE INDEX IF NOT EXISTS idx_requests_employee ON requests(employee_id)'),
+                                                  createFkIndex('CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id)'),
+                                                  createFkIndex('CREATE INDEX IF NOT EXISTS idx_tasks_assigned ON tasks(assigned_to)')
+                                              ]).then(() => {
+                                                  db.all("SELECT count(*) as count FROM forms", (formErr, formRows) => {
+                                                      if (formErr || (formRows && formRows[0].count === 0)) {
+                                                          console.log("Seeding initial printable forms...");
+                                                          const { v4: uuidv4 } = require('uuid');
+                                                          const initialForms = [
+                                                              ['admin-privilege-form.pdf', 'Form 01: Administrator Privilege', '/static/pdf/admin-privilege-form.pdf', 'System'],
+                                                              ['printer-connection.pdf', 'Form 02: Printer Connection', '/static/pdf/printer-connection.pdf', 'System'],
+                                                              ['internet-connection.pdf', 'Form 03: New Internet Connection', '/static/pdf/internet-connection.pdf', 'System'],
+                                                              ['new-lan-connection.pdf', 'Form 04: New LAN Connection', '/static/pdf/new-lan-connection.pdf', 'System'],
+                                                              ['lan-domain-user.pdf', 'Form 05: LAN Domain User', '/static/pdf/lan-domain-user.pdf', 'System'],
+                                                              ['share-folder-access.pdf', 'Form 06: Share Folder Access', '/static/pdf/share-folder-access.pdf', 'System'],
+                                                              ['drona-password-reset.pdf', 'Form 08: DRONA Password Reset', '/static/pdf/drona-password-reset.pdf', 'System'],
+                                                              ['change-pc-room-building.pdf', 'Form 09: Change of PC/Room/Building', '/static/pdf/change-pc-room-building.pdf', 'System'],
+                                                              ['cog-user-account-creation.pdf', 'Form COG-3: COG User-Account Creation', '/static/pdf/cog-user-account-creation.pdf', 'System']
+                                                          ];
+                                                          db.serialize(() => {
+                                                              initialForms.forEach(([dbFile, dbName, dbPath, uploader]) => {
+                                                                  db.run(
+                                                                      `INSERT OR IGNORE INTO forms (id, filename, filepath, uploader_name, created_at) VALUES (?, ?, ?, ?, '2026-07-26 12:00:00')`,
+                                                                      [uuidv4(), dbName, dbPath, uploader]
+                                                                  );
+                                                              });
+                                                              resolve();
+                                                          });
+                                                      } else {
+                                                          resolve();
+                                                      }
+                                                  });
+                                              }).catch(reject);
                                         }).catch(reject);
                                     });
                                 });
                             });
-                        });
+                        };
                     });
                 });
             });

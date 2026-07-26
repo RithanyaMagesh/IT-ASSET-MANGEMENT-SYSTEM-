@@ -12,6 +12,7 @@ const cookieParser = require('cookie-parser');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const path = require('path');
+const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const crypto = require('crypto');
 const { db, initDB, query, get, run, transaction, getSchemaWarnings } = require('./db');
@@ -647,13 +648,16 @@ app.get('/portal', requireAuth, async (req, res) => {
               ) : [])
             : await query(`SELECT id, asset_tag, brand, model FROM assets ORDER BY asset_tag`);
 
+        const forms = await query(`SELECT * FROM forms ORDER BY created_at DESC`);
+
         console.log("PORTAL GET - User:", req.user.username, "Role:", req.user.role, "Employee:", req.employee, "Assets Count:", assignedAssets.length);
 
         res.render('employee-portal.html', {
             user: req.user,
             employee: req.employee,
             stats,
-            assignedAssets
+            assignedAssets,
+            forms
         });
     } catch (err) {
         console.error('Error loading portal:', err);
@@ -710,6 +714,100 @@ app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (r
     } catch (err) {
         console.error('Error submitting form:', err);
         res.status(500).json({ success: false, error: 'Failed to submit form' });
+    }
+});
+
+// Upload a new printable form (Admin/Super Admin only)
+app.post('/portal/forms', requireAuth, upload.single('form_file'), async (req, res) => {
+    try {
+        // Enforce Admin / Super Admin role
+        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+            return res.status(403).json({ success: false, error: 'Access denied: Admin or Super Admin role required' });
+        }
+
+        if (!req.file) {
+            return res.status(400).json({ success: false, error: 'No file uploaded' });
+        }
+
+        // Validate file extension
+        const originalName = req.file.originalname;
+        const ext = path.extname(originalName).toLowerCase();
+        if (!['.pdf', '.doc', '.docx'].includes(ext)) {
+            return res.status(400).json({ success: false, error: 'Unsupported file type. Only .pdf, .doc, and .docx files are allowed.' });
+        }
+
+        // Generate safe unique filename
+        const safeBaseName = path.basename(originalName, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
+        const uniqueFileName = `form_${Date.now()}_${uuidv4().substring(0, 8)}_${safeBaseName}${ext}`;
+        const targetDir = path.resolve(__dirname, '../static/pdf');
+        
+        // Ensure directory exists
+        fs.mkdirSync(targetDir, { recursive: true });
+        
+        const targetPath = path.join(targetDir, uniqueFileName);
+        
+        // Save file to disk
+        fs.writeFileSync(targetPath, req.file.buffer);
+
+        const formId = uuidv4();
+        const filepath = `/static/pdf/${uniqueFileName}`;
+        const uploaderName = req.employee ? req.employee.name : (req.user.username || 'Administrator');
+
+        // Insert into database
+        await run(
+            `INSERT INTO forms (id, filename, filepath, uploader_name) VALUES (?, ?, ?, ?)`,
+            [formId, originalName, filepath, uploaderName]
+        );
+
+        // Security Audit Log
+        console.log(`[audit] Form uploaded: name="${originalName}", filepath="${filepath}", by="${req.user.username}" (ID: ${req.user.id}), timestamp=${new Date().toISOString()}`);
+
+        const createdForm = await get(`SELECT * FROM forms WHERE id = ?`, [formId]);
+
+        return res.json({ success: true, form: createdForm, message: 'Form uploaded successfully' });
+    } catch (err) {
+        console.error('Error uploading form:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error while uploading form' });
+    }
+});
+
+// Delete a printable form (Admin/Super Admin only)
+app.delete('/portal/forms/:id', requireAuth, async (req, res) => {
+    try {
+        // Enforce Admin / Super Admin role
+        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+            return res.status(403).json({ success: false, error: 'Access denied: Admin or Super Admin role required' });
+        }
+
+        const formId = req.params.id;
+        const form = await get(`SELECT * FROM forms WHERE id = ?`, [formId]);
+        if (!form) {
+            return res.status(404).json({ success: false, error: 'Form not found' });
+        }
+
+        // Delete from disk if it exists
+        if (form.filepath.startsWith('/static/')) {
+            const relativePath = form.filepath.substring(8); // remove '/static/'
+            const absolutePath = path.resolve(__dirname, '../static', relativePath);
+            if (fs.existsSync(absolutePath)) {
+                try {
+                    fs.unlinkSync(absolutePath);
+                } catch (unlinkErr) {
+                    console.error('Error deleting file from disk:', unlinkErr);
+                }
+            }
+        }
+
+        // Delete from database
+        await run(`DELETE FROM forms WHERE id = ?`, [formId]);
+
+        // Security Audit Log
+        console.log(`[audit] Form deleted: id="${formId}", filename="${form.filename}", deleted_by="${req.user.username}" (ID: ${req.user.id}), timestamp=${new Date().toISOString()}`);
+
+        return res.json({ success: true, message: 'Form deleted successfully' });
+    } catch (err) {
+        console.error('Error deleting form:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error while deleting form' });
     }
 });
 
@@ -1879,7 +1977,7 @@ app.post('/assets', requireAuth, async (req, res) => {
             return res.render('assets-new.html', { error: 'Brand and model are required.', values: req.body, req });
         }
 
-        if (category === 'Workstation' || category === 'Desktop') {
+        if (category === 'Workstation') {
             if (!monitor_make || !String(monitor_make).trim()) {
                 return res.render('assets-new.html', { error: `Monitor Model is required for ${category}.`, values: req.body, req });
             }
@@ -2017,7 +2115,7 @@ app.post('/assets/:id/edit', requireAuth, async (req, res) => {
             throw new Error('Brand and model are required.');
         }
 
-        if (category === 'Workstation' || category === 'Desktop') {
+        if (category === 'Workstation') {
             if (!monitor_make || !String(monitor_make).trim()) {
                 throw new Error(`Monitor Model is required for ${category}.`);
             }
@@ -2216,7 +2314,7 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
     gov_id = gov_id ? String(gov_id).trim() : null;
     try {
         const managers = await getManagers();
-        if (!name || !email || !department || !role || !employee_no) {
+        if (!name || !department || !role || !employee_no) {
             return res.render('add-user.html', { error: 'Please fill all mandatory fields (including Employee ID)', managers });
         }
         if (!['employee', 'admin', 'super_admin'].includes(role) || (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin')) {
@@ -2239,12 +2337,23 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             if (existingGov) return res.render('add-user.html', { error: `Govt ID "${gov_id}" is already in use`, managers });
         }
 
-        // Ensure email isn't used
-        const existingEmp = await get(`SELECT id FROM employees WHERE email = ?`, [email]);
-        if (existingEmp) return res.render('add-user.html', { error: 'Email already exists', managers });
-        
-        // The username will just be the prefix of email
-        const username = email.split('@')[0];
+        let username;
+        if (email && email.trim() !== '') {
+            email = email.trim();
+            // Ensure email isn't used
+            const existingEmp = await get(`SELECT id FROM employees WHERE email = ?`, [email]);
+            if (existingEmp) return res.render('add-user.html', { error: 'Email already exists', managers });
+            
+            // The username will just be the prefix of email
+            username = email.split('@')[0];
+        } else {
+            email = null;
+            // Generate a username based on employee_no or name if email is empty
+            username = employee_no.toLowerCase().replace(/[^a-z0-9]/g, '');
+            if (!username) {
+                username = 'user_' + employee_no.toLowerCase();
+            }
+        }
         
         // See if username is taken, append counter if so
         let finalUsername = username;
@@ -2317,7 +2426,7 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     division_number = division_number ? String(division_number).trim() || null : null;
 
     try {
-        if (!name || !email || !department || !designation || !location || !role || !status || !employee_no) {
+        if (!name || !department || !designation || !location || !role || !status || !employee_no) {
             throw new Error('Please fill all required fields (including Employee ID)');
         }
         
@@ -2341,9 +2450,14 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
             if (existingGov) throw new Error(`Govt ID "${gov_id}" is already in use by another employee`);
         }
 
-        const existingEmp = await get('SELECT id FROM employees WHERE email = ? AND id != ?', [email, id]);
-        if (existingEmp) {
-            throw new Error('Email already in use by another employee');
+        if (email && email.trim() !== '') {
+            email = email.trim();
+            const existingEmp = await get('SELECT id FROM employees WHERE email = ? AND id != ?', [email, id]);
+            if (existingEmp) {
+                throw new Error('Email already in use by another employee');
+            }
+        } else {
+            email = null;
         }
         
         const employee = await get('SELECT user_id FROM employees WHERE id = ?', [id]);
@@ -3393,10 +3507,9 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
     const normalizedHeaders = headerRow.map(h => String(h || '').toLowerCase().replace(/[\s_-]+/g, ''));
     const hasEmployeeId = normalizedHeaders.includes('employeeid') || normalizedHeaders.includes('employeeno') || normalizedHeaders.includes('plno');
     const hasFullName = normalizedHeaders.includes('fullname') || normalizedHeaders.includes('name') || normalizedHeaders.includes('employeename');
-    const hasEmail = normalizedHeaders.includes('email') || normalizedHeaders.includes('employeeemail');
 
-    if (!hasEmployeeId || !hasFullName || !hasEmail) {
-        return res.status(400).send('Invalid file schema: Missing mandatory headers (employeeId, fullName, or email).');
+    if (!hasEmployeeId || !hasFullName) {
+        return res.status(400).send('Invalid file schema: Missing mandatory headers (employeeId or fullName).');
     }
 
     // Identify all imported employee IDs from the file to handle deactivations
@@ -3477,21 +3590,27 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
         let group_number = normRow.groupnumber;
         let division_number = normRow.divisionnumber;
 
-        if (!employeeId || !fullName || !email) {
+        if (!employeeId || !fullName) {
             skippedCount++;
-            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (employeeId, fullName, or email).`);
+            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (employeeId or fullName).`);
             continue;
         }
 
         employeeId = String(employeeId).trim();
-        email = String(email).trim();
+        if (email !== undefined && email !== null && String(email).trim() !== '') {
+            email = String(email).trim();
+        } else {
+            email = null;
+        }
 
         try {
             await transaction(async (tx) => {
                 // Check if email belongs to a different employee_no
-                const existingEmailEmp = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(email) = LOWER(?)`, [email]);
-                if (existingEmailEmp && existingEmailEmp.employee_no && String(existingEmailEmp.employee_no) !== employeeId) {
-                    throw new Error(`Email ${email} is already linked to employee ${existingEmailEmp.employee_no}. Zero mutations applied.`);
+                if (email) {
+                    const existingEmailEmp = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(email) = LOWER(?)`, [email]);
+                    if (existingEmailEmp && existingEmailEmp.employee_no && String(existingEmailEmp.employee_no) !== employeeId) {
+                        throw new Error(`Email ${email} is already linked to employee ${existingEmailEmp.employee_no}. Zero mutations applied.`);
+                    }
                 }
                 
                 // Check if drona_id belongs to a different employee_no
@@ -3551,9 +3670,29 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
                     const tempPassword = 'temp_' + crypto.randomBytes(6).toString('hex');
                     const passwordHash = await bcrypt.hash(tempPassword, 12);
 
+                    let username;
+                    if (email) {
+                        username = email;
+                    } else {
+                        username = employeeId.toLowerCase().replace(/[^a-z0-9]/g, '');
+                        if (!username) {
+                            username = 'user_' + employeeId.toLowerCase();
+                        }
+                    }
+                    
+                    // See if username is taken, append counter if so
+                    let finalUsername = username;
+                    let existingUser = await tx.get('SELECT id FROM users WHERE username = ?', [finalUsername]);
+                    let counter = 1;
+                    while (existingUser) {
+                        finalUsername = username + '_' + counter;
+                        existingUser = await tx.get('SELECT id FROM users WHERE username = ?', [finalUsername]);
+                        counter++;
+                    }
+
                     await tx.run(
                         `INSERT INTO users (id, username, password, role, must_change_password) VALUES (?, ?, ?, 'employee', 1)`,
-                        [user_id, email, passwordHash]
+                        [user_id, finalUsername, passwordHash]
                     );
 
                     await tx.run(

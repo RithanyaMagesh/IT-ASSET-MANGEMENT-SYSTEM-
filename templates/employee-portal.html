@@ -133,6 +133,51 @@
       transition: bottom 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
       z-index: 2000;
     }
+    .toast-notification.show {
+      bottom: 40px;
+    }
+    .upload-container {
+      margin-bottom: 20px;
+      padding: 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .confirm-btn-group {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-top: 24px;
+    }
+    .btn-cancel {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 14px;
+      transition: all 0.2s;
+    }
+    .btn-cancel:hover {
+      background: rgba(255,255,255,0.05);
+      color: var(--text-primary);
+    }
+    .btn-danger {
+      background: #ef4444;
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 14px;
+      transition: opacity 0.2s;
+    }
+    .btn-danger:hover {
+      opacity: 0.9;
+    }
     /* Dynamic Asset Wrapper */
     .service-asset-wrapper {
       max-height: 0;
@@ -418,70 +463,62 @@
 
   <!-- Form Modal -->
   <div id="form-modal" class="modal-overlay">
-    <div class="modal-content">
+    <div class="modal-content" style="max-height: 85vh; overflow-y: auto;">
       <button class="modal-close" onclick="closeModal('form-modal')">&times;</button>
       <h2 class="modal-title">Official Printable Forms</h2>
       <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 20px; line-height: 1.5;">
         Download the official CABS IT and security forms below to print out and sign.
       </p>
 
+      {% if user.role == 'admin' or user.role == 'super_admin' %}
+      <!-- Upload Section for Admins -->
+      <div class="upload-container">
+        <h3 style="font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Upload New Form</h3>
+        <form id="upload-form" onsubmit="handleFormUpload(event)" style="display: flex; flex-direction: column; gap: 8px;">
+          <input type="file" id="form-file-input" name="form_file" accept=".pdf,.doc,.docx" required style="font-size: 12px; color: var(--text-secondary); background: transparent; border: none; padding: 4px 0;">
+          <button type="submit" class="btn-submit" style="padding: 8px; font-size: 13px; margin-top: 4px; background: var(--accent-amber); color: var(--bg-void); font-weight: bold; border-radius: 6px; border: none; cursor: pointer;">Upload Form</button>
+        </form>
+        <p id="upload-error" style="color: #ef4444; font-size: 11px; margin-top: 6px; font-weight: 500; display: none;"></p>
+      </div>
+      {% endif %}
+
       <div>
-        <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
-          <li>
-            <a href="/static/pdf/admin-privilege-form.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 01: Administrator Privilege</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
+        <ul id="forms-list" style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+          {% for form in forms %}
+          <li id="form-item-{{ form.id }}">
+            <div style="color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)';" onmouseout="this.style.borderColor='var(--border)';">
+              <a href="{{ form.filepath }}" download style="color: var(--text-secondary); text-decoration: none; display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+                <span style="font-weight: 500; color: var(--text-primary);">{{ form.filename }}</span>
+                <span style="font-size: 10px; color: var(--text-muted);">Uploaded on {{ form.created_at }} by {{ form.uploader_name }}</span>
+              </a>
+              <div style="display: flex; align-items: center; gap: 12px; margin-left: 12px;">
+                <a href="{{ form.filepath }}" download style="color: var(--accent-ice); display: flex; align-items: center;">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+                </a>
+                {% if user.role == 'admin' or user.role == 'super_admin' %}
+                <button onclick="confirmDeleteForm('{{ form.id }}', '{{ form.filename | escape }}')" style="background: none; border: none; color: #ef4444; cursor: pointer; display: flex; align-items: center; padding: 0;">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">delete</span>
+                </button>
+                {% endif %}
+              </div>
+            </div>
           </li>
-          <li>
-            <a href="/static/pdf/printer-connection.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 02: Printer Connection</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/internet-connection.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 03: New Internet Connection</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/new-lan-connection.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 04: New LAN Connection</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/lan-domain-user.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 05: LAN Domain User</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/share-folder-access.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 06: Share Folder Access</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/drona-password-reset.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 08: DRONA Password Reset</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/change-pc-room-building.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form 09: Change of PC/Room/Building</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
-          <li>
-            <a href="/static/pdf/cog-user-account-creation.pdf" download style="color: var(--text-secondary); text-decoration:none; display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)'; this.style.color='var(--text-primary)';" onmouseout="this.style.borderColor='var(--border)'; this.style.color='var(--text-secondary)';">
-              <span>Form COG-3: COG User-Account Creation</span>
-              <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-ice);">download</span>
-            </a>
-          </li>
+          {% else %}
+          <li id="no-forms-msg" style="color: var(--text-muted); text-align: center; padding: 16px 0;">No forms available.</li>
+          {% endfor %}
         </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Form Delete Confirmation Modal -->
+  <div id="form-delete-modal" class="modal-overlay">
+    <div class="modal-content" style="max-width: 400px; padding: 30px;">
+      <h2 class="modal-title" style="font-size: 20px; margin-bottom: 12px;">Confirm Deletion</h2>
+      <p id="delete-confirm-text" style="font-size: 14px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 20px;"></p>
+      <div class="confirm-btn-group">
+        <button class="btn-cancel" onclick="closeModal('form-delete-modal')">Cancel</button>
+        <button class="btn-danger" onclick="executeDeleteForm()">Delete</button>
       </div>
     </div>
   </div>
@@ -635,6 +672,140 @@
         window.history.replaceState({}, document.title, window.location.pathname);
       }
     };
+
+    // Form management JS
+    async function handleFormUpload(e) {
+      e.preventDefault();
+      const form = e.target;
+      const fileInput = document.getElementById('form-file-input');
+      const errEl = document.getElementById('upload-error');
+      
+      if (errEl) {
+        errEl.style.display = 'none';
+        errEl.innerText = '';
+      }
+
+      if (!fileInput || !fileInput.files.length) {
+        if (errEl) {
+          errEl.innerText = 'Please select a file to upload.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+
+      const file = fileInput.files[0];
+      const name = file.name.toLowerCase();
+      if (!name.endsWith('.pdf') && !name.endsWith('.doc') && !name.endsWith('.docx')) {
+        if (errEl) {
+          errEl.innerText = 'Unsupported file type. Only .pdf, .doc, and .docx files are allowed.';
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('form_file', file);
+
+      try {
+        const res = await fetch('/portal/forms', {
+          method: 'POST',
+          body: formData
+        });
+        const json = await res.json();
+        
+        if (json.success) {
+          form.reset();
+          showToast(json.message);
+          
+          // Insert the new form dynamically to the list
+          const formsList = document.getElementById('forms-list');
+          const noMsg = document.getElementById('no-forms-msg');
+          if (noMsg) noMsg.remove();
+          
+          const li = document.createElement('li');
+          li.id = 'form-item-' + json.form.id;
+          
+          // Escape single quotes in filenames for the JS onclick parameter
+          const safeFilename = json.form.filename.replace(/'/g, "\\'");
+          
+          li.innerHTML = `
+            <div style="color: var(--text-secondary); display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--bg-void); border-radius: 6px; border: 1px solid var(--border); transition: all 0.2s;" onmouseover="this.style.borderColor='var(--accent-amber)';" onmouseout="this.style.borderColor='var(--border)';">
+              <a href="${json.form.filepath}" download style="color: var(--text-secondary); text-decoration: none; display: flex; flex-direction: column; gap: 2px; flex-grow: 1;">
+                <span style="font-weight: 500; color: var(--text-primary);">${json.form.filename}</span>
+                <span style="font-size: 10px; color: var(--text-muted);">Uploaded on ${json.form.created_at} by ${json.form.uploader_name}</span>
+              </a>
+              <div style="display: flex; align-items: center; gap: 12px; margin-left: 12px;">
+                <a href="${json.form.filepath}" download style="color: var(--accent-ice); display: flex; align-items: center;">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+                </a>
+                <button onclick="confirmDeleteForm('${json.form.id}', '${safeFilename}')" style="background: none; border: none; color: #ef4444; cursor: pointer; display: flex; align-items: center; padding: 0;">
+                  <span class="material-symbols-outlined" style="font-size: 18px;">delete</span>
+                </button>
+              </div>
+            </div>
+          `;
+          formsList.insertBefore(li, formsList.firstChild);
+        } else {
+          if (errEl) {
+            errEl.innerText = json.error || 'Upload failed';
+            errEl.style.display = 'block';
+          } else {
+            alert(json.error || 'Upload failed');
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        if (errEl) {
+          errEl.innerText = 'An error occurred during upload.';
+          errEl.style.display = 'block';
+        } else {
+          alert('Error uploading file');
+        }
+      }
+    }
+
+    let formIdToDelete = null;
+    function confirmDeleteForm(id, name) {
+      formIdToDelete = id;
+      const textEl = document.getElementById('delete-confirm-text');
+      if (textEl) {
+        textEl.innerText = 'Are you sure you want to delete "' + name + '"? This will remove the form from both the UI and storage.';
+      }
+      openModal('form-delete-modal');
+    }
+
+    async function executeDeleteForm() {
+      if (!formIdToDelete) return;
+      try {
+        const res = await fetch('/portal/forms/' + formIdToDelete, {
+          method: 'DELETE'
+        });
+        const json = await res.json();
+        if (json.success) {
+          const item = document.getElementById('form-item-' + formIdToDelete);
+          if (item) item.remove();
+          
+          const formsList = document.getElementById('forms-list');
+          if (formsList && formsList.children.length === 0) {
+            const emptyLi = document.createElement('li');
+            emptyLi.id = 'no-forms-msg';
+            emptyLi.style.cssText = 'color: var(--text-muted); text-align: center; padding: 16px 0;';
+            emptyLi.innerText = 'No forms available.';
+            formsList.appendChild(emptyLi);
+          }
+          
+          closeModal('form-delete-modal');
+          showToast(json.message);
+        } else {
+          alert(json.error || 'Failed to delete form');
+        }
+      } catch (err) {
+        console.error(err);
+        alert('Error deleting form');
+      } finally {
+        formIdToDelete = null;
+      }
+    }
   </script>
 
   

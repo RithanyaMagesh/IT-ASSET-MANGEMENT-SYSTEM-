@@ -768,7 +768,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <option value="Desktop">Desktop</option>
                   <option value="Network">Network</option>
                   <option value="Server">Server</option>
-                  <option value="Mobile">Mobile</option>
                 </select>
               </div>
               <div>
@@ -943,28 +942,31 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       `;
     }
 
+    const workstationFields = () => [
+      createInput('asset_owner_pl_no', 'Asset Owner PL No'),
+      createInput('host_name', 'Host Name'),
+      createInput('group_name', 'Group Name'),
+      createInput('division', 'Division'),
+      createInput('user_name', 'Name of User'),
+      createInput('designation', 'Designation'),
+      createInput('ip_address', 'IP Address'),
+      createInput('mac_address', 'MAC Address'),
+      createSelect('network', 'Network', ['Drona', 'Internet', 'Project', 'Standalone']),
+      createSelect('on_drona', 'On Drona (on domain)', ['Yes', 'No']),
+      createInput('os_version', 'OS'),
+      createSelect('antivirus', 'Antivirus', ['Yes', 'No']),
+      createSelect('usb_status', 'USB Status', ['Enabled', 'Disabled']),
+      createSelect('admin_privilege', 'Admin Privilege', ['Yes', 'No'])
+    ].join('');
+
     const fieldConfigs = {
-      'Workstation': () => [
-        createInput('workstation_serial_no', 'Workstation Serial No', 'text', '', '(editing in admin)'),
-        createInput('asset_owner_pl_no', 'Asset Owner PL No'),
-        createInput('host_name', 'Host Name'),
-        createInput('group_name', 'Group Name'),
-        createInput('division', 'Division'),
-        createInput('user_name', 'Name of User'),
-        createInput('designation', 'Designation'),
-        createInput('ip_address', 'IP Address'),
-        createInput('mac_address', 'MAC Address'),
-        createSelect('network', 'Network', ['Drona', 'Internet', 'Project', 'Standalone']),
-        createSelect('on_drona', 'On Drona (on domain)', ['Yes', 'No']),
-        createInput('os_version', 'OS'),
-        createSelect('antivirus', 'Antivirus', ['Yes', 'No']),
-        createSelect('usb_status', 'USB Status', ['Enabled', 'Disabled']),
-        createSelect('admin_privilege', 'Admin Privilege', ['Yes', 'No'])
-      ].join(''),
+      'Workstation': workstationFields,
+      'Desktop': workstationFields,
+      'Laptop': workstationFields,
+      'Server': workstationFields,
       'Printer / MFP & Scan': () => [
         createInput('brand_make', 'Brand Make'),
         createInput('printer_model', 'Model'),
-        createInput('printer_serial_no', 'Serial No'),
         createInput('printer_ip_mac', 'IP Address / MAC'),
         createSelect('printer_network', 'Network', ['Yes', 'No']),
         createInput('printer_group', 'Group'),
@@ -976,7 +978,6 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         createSelect('device_type', 'Device Type', ['Portable', 'Pendrive', 'HDD']),
         createInput('usb_brand_make', 'Brand Make'),
         createInput('usb_model', 'Model'),
-        createInput('usb_serial_no', 'Serial No'),
         createInput('capacity', 'Capacity'),
         createInput('usb_group', 'Group'),
         createInput('usb_division', 'Division'),
@@ -995,8 +996,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
         if (val === 'Workstation' || val === 'Desktop') {
           if (monitorContainer) monitorContainer.style.display = 'block';
           if (monitorSerialContainer) monitorSerialContainer.style.display = 'block';
-          if (monitorInput) monitorInput.required = true;
-          if (monitorSerialInput) monitorSerialInput.required = true;
+          if (val === 'Workstation') {
+            if (monitorInput) monitorInput.required = true;
+            if (monitorSerialInput) monitorSerialInput.required = true;
+          } else {
+            if (monitorInput) monitorInput.required = false;
+            if (monitorSerialInput) monitorSerialInput.required = false;
+          }
         } else {
           if (monitorContainer) monitorContainer.style.display = 'none';
           if (monitorSerialContainer) monitorSerialContainer.style.display = 'none';
