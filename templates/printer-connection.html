@@ -148,7 +148,16 @@
           Your request for Printer Connection (FORM PC-01) has been logged in the system. <br>
           A pending approval request has been generated.
         </p>
-        <a href="/portal" class="btn-submit" style="display: inline-block; text-decoration: none; margin-top: 8px;">RETURN TO PORTAL</a>
+        <div style="display: flex; gap: 12px; justify-content: center; margin-top: 16px; width: 100%;">
+          <a href="/portal" class="btn-submit" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1;">
+            <span class="material-symbols-outlined" style="font-size: 18px;">arrow_back</span>
+            RETURN TO PORTAL
+          </a>
+          <a href="/static/pdf/printer-connection.pdf" download class="btn-submit" style="text-decoration: none; background: transparent; border: 1px solid var(--accent-amber); color: var(--accent-amber); display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1;">
+            <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+            DOWNLOAD FORM
+          </a>
+        </div>
       </div>
 
     </div>
