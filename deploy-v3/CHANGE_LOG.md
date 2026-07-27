@@ -9,6 +9,9 @@
 - **Removed duplicate serial number fields**: Removed redundant category-specific serial number inputs (`workstation_serial_no`, `printer_serial_no`, `usb_serial_no`) from additional details sections. Primary `serial_number` field is the single source of truth.
 - **Security — tar CVE fix**: Updated transitive dependency `tar` from `7.5.20` to `7.5.22` (lockfile-only) to remediate AIKIDO-2026-48452 (medium severity). `npm audit` reports 0 vulnerabilities.
 - **Startup scripts**: Added `start.sh` (macOS/Linux) and `start.bat` (Windows) for local/LAN startup without Docker.
+- **Dynamic Policy Documents System**: Replaced static policy buttons with dynamic links. Admins and super-admins can upload and delete policy PDF documents directly from the portal, while employees get a clean, read-only placeholder status.
+- **Maintenance Page Access Controls**: Restricted ticket status updating to admins and super-admins. Employee portal users no longer see the update controls or have access to modify maintenance ticket status. Fully enabled support for `'awaiting_parts'` ticket status.
+
 
 ## v3
 - Added user self-service password change interface under `/profile`.

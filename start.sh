@@ -28,8 +28,8 @@ if [ ! -f .env ]; then
     echo ""
 fi
 
-# Install dependencies if node_modules is missing
-if [ ! -d node_modules ]; then
+# Install dependencies if node_modules/sqlite3 is missing
+if [ ! -d node_modules/sqlite3 ]; then
     echo "Installing production dependencies (npm install --omit=dev)..."
     npm install --omit=dev
     if [ $? -ne 0 ]; then
@@ -42,3 +42,6 @@ fi
 # Start the application
 echo "Starting application..."
 npm start
+
+
+

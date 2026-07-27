@@ -665,7 +665,7 @@ app.get('/portal', requireAuth, async (req, res) => {
     }
 });
 
-app.post('/portal/request-service', requireAuth, requireRole(['employee']), async (req, res) => {
+app.post('/portal/request-service', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     const { service_type, category, details, priority } = req.body;
     try {
         await transaction(async (tx) => {
@@ -691,7 +691,7 @@ app.post('/portal/request-service', requireAuth, requireRole(['employee']), asyn
     }
 });
 
-app.post('/portal/submit-form', requireAuth, requireRole(['employee']), async (req, res) => {
+app.post('/portal/submit-form', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     const { form_name, form_data } = req.body;
     try {
         await transaction(async (tx) => {
@@ -811,7 +811,127 @@ app.delete('/portal/forms/:id', requireAuth, async (req, res) => {
     }
 });
 
-app.get('/portal/services/admin-privilege', requireAuth, requireRole(['employee']), async (req, res) => {
+// Upload/Replace a policy (Admin/Super Admin only)
+app.post('/portal/policies/:policyId', requireAuth, upload.single('policy_file'), async (req, res) => {
+    try {
+        // Enforce Admin / Super Admin role
+        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+            return res.status(403).json({ success: false, error: 'Access denied: Admin or Super Admin role required' });
+        }
+
+        const { policyId } = req.params;
+        const validPolicyIds = [
+            'data-security-protocol',
+            'asset-usage-policy',
+            'maintenance-schedule',
+            'privacy-standards',
+            'access-control-regulations'
+        ];
+
+        if (!validPolicyIds.includes(policyId)) {
+            return res.status(400).json({ success: false, error: 'Invalid policy identifier' });
+        }
+
+        if (!req.file) {
+            return res.status(400).json({ success: false, error: 'No file uploaded' });
+        }
+
+        // Validate file extension
+        const originalName = req.file.originalname;
+        const ext = path.extname(originalName).toLowerCase();
+        if (ext !== '.pdf') {
+            return res.status(400).json({ success: false, error: 'Unsupported file type. Only PDF files (.pdf) are allowed for policies.' });
+        }
+
+        // Generate safe unique filename
+        const uniqueFileName = `policy_${policyId}_${Date.now()}${ext}`;
+        const targetDir = path.resolve(__dirname, '../static/pdf');
+        
+        // Ensure directory exists
+        fs.mkdirSync(targetDir, { recursive: true });
+        
+        const targetPath = path.join(targetDir, uniqueFileName);
+        
+        // Delete old file from disk if it exists in the database
+        const oldPolicy = await get(`SELECT * FROM policies WHERE id = ?`, [policyId]);
+        if (oldPolicy && oldPolicy.filepath.startsWith('/static/')) {
+            const oldRelativePath = oldPolicy.filepath.substring(8); // remove '/static/'
+            const oldAbsolutePath = path.resolve(__dirname, '../static', oldRelativePath);
+            if (fs.existsSync(oldAbsolutePath)) {
+                try {
+                    fs.unlinkSync(oldAbsolutePath);
+                } catch (unlinkErr) {
+                    console.error('Error deleting old policy file from disk:', unlinkErr);
+                }
+            }
+        }
+
+        // Save new file to disk
+        fs.writeFileSync(targetPath, req.file.buffer);
+
+        const filepath = `/static/pdf/${uniqueFileName}`;
+        const uploaderName = req.employee ? req.employee.name : (req.user.username || 'Administrator');
+
+        // Insert/Replace into database
+        await run(
+            `INSERT OR REPLACE INTO policies (id, filename, filepath, uploader_name, created_at)
+             VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+            [policyId, originalName, filepath, uploaderName]
+        );
+
+        // Security Audit Log
+        console.log(`[audit] Policy updated: id="${policyId}", name="${originalName}", filepath="${filepath}", by="${req.user.username}" (ID: ${req.user.id}), timestamp=${new Date().toISOString()}`);
+
+        const updatedPolicy = await get(`SELECT * FROM policies WHERE id = ?`, [policyId]);
+
+        return res.json({ success: true, policy: updatedPolicy, message: 'Policy uploaded successfully' });
+    } catch (err) {
+        console.error('Error uploading policy:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error while uploading policy' });
+    }
+});
+
+// Delete a policy (Admin/Super Admin only)
+app.delete('/portal/policies/:policyId', requireAuth, async (req, res) => {
+    try {
+        // Enforce Admin / Super Admin role
+        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+            return res.status(403).json({ success: false, error: 'Access denied: Admin or Super Admin role required' });
+        }
+
+        const { policyId } = req.params;
+        const policy = await get(`SELECT * FROM policies WHERE id = ?`, [policyId]);
+        if (!policy) {
+            return res.status(404).json({ success: false, error: 'Policy not found' });
+        }
+
+        // Delete from disk if it exists
+        if (policy.filepath.startsWith('/static/')) {
+            const relativePath = policy.filepath.substring(8); // remove '/static/'
+            const absolutePath = path.resolve(__dirname, '../static', relativePath);
+            if (fs.existsSync(absolutePath)) {
+                try {
+                    fs.unlinkSync(absolutePath);
+                } catch (unlinkErr) {
+                    console.error('Error deleting file from disk:', unlinkErr);
+                }
+            }
+        }
+
+        // Delete from database
+        await run(`DELETE FROM policies WHERE id = ?`, [policyId]);
+
+        // Security Audit Log
+        console.log(`[audit] Policy deleted: id="${policyId}", filename="${policy.filename}", deleted_by="${req.user.username}" (ID: ${req.user.id}), timestamp=${new Date().toISOString()}`);
+
+        return res.json({ success: true, message: 'Policy deleted successfully' });
+    } catch (err) {
+        console.error('Error deleting policy:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error while deleting policy' });
+    }
+});
+
+app.get('/portal/services/admin-privilege', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -824,7 +944,7 @@ app.get('/portal/services/admin-privilege', requireAuth, requireRole(['employee'
     }
 });
 
-app.get('/portal/services/printer-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/printer-connection', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -837,7 +957,7 @@ app.get('/portal/services/printer-connection', requireAuth, requireRole(['employ
     }
 });
 
-app.get('/portal/services/internet-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/internet-connection', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -858,7 +978,7 @@ app.get('/portal/services/internet-connection', requireAuth, requireRole(['emplo
     }
 });
 
-app.get('/portal/services/lan-domain-user', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/lan-domain-user', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -871,7 +991,7 @@ app.get('/portal/services/lan-domain-user', requireAuth, requireRole(['employee'
     }
 });
 
-app.get('/portal/services/new-lan-connection', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/new-lan-connection', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -892,7 +1012,7 @@ app.get('/portal/services/new-lan-connection', requireAuth, requireRole(['employ
     }
 });
 
-app.get('/portal/services/share-folder-access', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/share-folder-access', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -905,7 +1025,7 @@ app.get('/portal/services/share-folder-access', requireAuth, requireRole(['emplo
     }
 });
 
-app.get('/portal/services/drona-password-reset', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/drona-password-reset', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -918,7 +1038,7 @@ app.get('/portal/services/drona-password-reset', requireAuth, requireRole(['empl
     }
 });
 
-app.get('/portal/services/usb-cd-dvd-access', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/usb-cd-dvd-access', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -931,7 +1051,7 @@ app.get('/portal/services/usb-cd-dvd-access', requireAuth, requireRole(['employe
     }
 });
 
-app.get('/portal/services/change-pc-room-building', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/change-pc-room-building', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -944,7 +1064,7 @@ app.get('/portal/services/change-pc-room-building', requireAuth, requireRole(['e
     }
 });
 
-app.get('/portal/services/cog-user-account-creation', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/portal/services/cog-user-account-creation', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const employee = await get(`SELECT * FROM employees WHERE user_id = ?`, [req.user.id]);
         if (!employee) {
@@ -980,7 +1100,7 @@ app.get('/dashboard', requireAuth, async (req, res) => {
  * GET /employee/assets
  * Renders the dashboard page containing information about assets owned/assigned to the logged-in employee.
  */
-app.get('/employee/assets', requireAuth, requireRole(['employee']), async (req, res) => {
+app.get('/employee/assets', requireAuth, requireRole(['employee', 'admin', 'super_admin']), async (req, res) => {
     try {
         const emp_id = req.employee.id || 'none';
         
@@ -2597,7 +2717,7 @@ app.post('/maintenance/:id/status', requireAuth, async (req, res) => {
     if (req.user.role === 'employee') return res.status(403).send('Forbidden');
     const { status } = req.body;
     try {
-        if (!['pending', 'in_progress', 'completed'].includes(status)) throw new Error('Invalid maintenance status');
+        if (!['pending', 'in_progress', 'awaiting_parts', 'completed'].includes(status)) throw new Error('Invalid maintenance status');
         await transaction(async (tx) => {
             const ticket = await tx.get(`SELECT * FROM maintenance WHERE id = ?`, [req.params.id]);
             if (!ticket) {

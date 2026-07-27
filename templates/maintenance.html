@@ -661,7 +661,9 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase;">Reported By</th>
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase;">Date</th>
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase;">Status</th>
+                {% if user.role == 'admin' or user.role == 'super_admin' %}
                 <th style="text-align:left; padding:14px 20px; font-size:11px; color:var(--text-disabled); font-family:var(--font-data); text-transform:uppercase;">Update</th>
+                {% endif %}
               </tr>
             </thead>
             <tbody>
@@ -682,6 +684,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   {% else %}<span class="badge badge-neutral">{{ m.status | title }}</span>
                   {% endif %}
                 </td>
+                {% if user.role == 'admin' or user.role == 'super_admin' %}
                 <td style="padding:14px 20px;">
                   {% if m.status != 'completed' %}
                   <form method="POST" action="/maintenance/{{ m.id }}/status" style="display:flex; gap:6px;">
@@ -697,9 +700,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   <span style="font-size:12px; color:var(--text-secondary);">Resolved</span>
                   {% endif %}
                 </td>
+                {% endif %}
               </tr>
               {% else %}
-              <tr><td colspan="6" style="padding:32px; text-align:center; color:var(--text-secondary);">No maintenance tickets found</td></tr>
+              <tr><td colspan="{% if user.role == 'admin' or user.role == 'super_admin' %}6{% else %}5{% endif %}" style="padding:32px; text-align:center; color:var(--text-secondary);">No maintenance tickets found</td></tr>
               {% endfor %}
             </tbody>
           </table>

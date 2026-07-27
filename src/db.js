@@ -214,6 +214,16 @@ function initDB() {
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )`);
 
+            // 13. Policies Table (Security & IT Policies)
+            db.run(`CREATE TABLE IF NOT EXISTS policies (
+                id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL,
+                filepath TEXT NOT NULL,
+                uploader_name TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )`);
+
+
             // 12. Additional schema migrations and dynamic columns
             db.run(`SELECT 1`, (err) => {
                 if (err) return reject(err);
