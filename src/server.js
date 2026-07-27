@@ -820,6 +820,55 @@ app.delete('/portal/forms/:id', requireAuth, async (req, res) => {
     }
 });
 
+// Replace a static form template file (Admin/Super Admin only)
+app.post('/portal/forms/replace-static', requireAuth, upload.single('form_file'), async (req, res) => {
+    try {
+        // Enforce Admin / Super Admin role
+        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+            return res.status(403).json({ success: false, error: 'Access denied: Admin or Super Admin role required' });
+        }
+
+        const { formName } = req.body;
+        if (!formName) {
+            return res.status(400).json({ success: false, error: 'Form identifier is required' });
+        }
+
+        if (!req.file) {
+            return res.status(400).json({ success: false, error: 'No file uploaded' });
+        }
+
+        const ext = path.extname(req.file.originalname).toLowerCase();
+        if (ext !== '.pdf') {
+            return res.status(400).json({ success: false, error: 'Unsupported file type. Only PDF files are allowed.' });
+        }
+
+        // Save to static file location
+        const targetDir = path.resolve(__dirname, '../static/pdf');
+        const targetPath = path.join(targetDir, `${formName}.pdf`);
+        
+        fs.mkdirSync(targetDir, { recursive: true });
+        fs.writeFileSync(targetPath, req.file.buffer);
+
+        const filepath = `/static/pdf/${formName}.pdf`;
+        const originalName = req.file.originalname;
+        const uploaderName = req.employee ? req.employee.name : (req.user.username || 'Administrator');
+
+        // Update forms table record matching this static file
+        await run(
+            `UPDATE forms SET created_at = CURRENT_TIMESTAMP, uploader_name = ? WHERE filepath = ?`,
+            [uploaderName, filepath]
+        );
+
+        // Security Audit Log
+        console.log(`[audit] Static form replaced: filepath="${filepath}", originalName="${originalName}", by="${req.user.username}" (ID: ${req.user.id}), timestamp=${new Date().toISOString()}`);
+
+        return res.json({ success: true, message: 'Form template updated successfully!' });
+    } catch (err) {
+        console.error('Error replacing static form:', err);
+        return res.status(500).json({ success: false, error: 'Internal server error while replacing form template' });
+    }
+});
+
 // Upload/Replace a policy (Admin/Super Admin only)
 app.post('/portal/policies/:policyId', requireAuth, upload.single('policy_file'), async (req, res) => {
     try {

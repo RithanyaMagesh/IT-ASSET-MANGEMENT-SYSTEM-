@@ -138,15 +138,21 @@
           Your request for Administrator Privilege (FORM AP-01) has been logged in the system. <br>
           A pending approval request has been sent to the Approving Authority.
         </p>
-        <div style="display: flex; gap: 12px; justify-content: center; margin-top: 16px; width: 100%;">
-          <a href="/portal" class="btn-submit" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1;">
+        <div style="display: flex; gap: 12px; justify-content: center; margin-top: 16px; width: 100%; flex-wrap: wrap;">
+          <a href="/portal" class="btn-submit" style="text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-width: 140px;">
             <span class="material-symbols-outlined" style="font-size: 18px;">arrow_back</span>
             RETURN TO PORTAL
           </a>
-          <a href="/static/pdf/admin-privilege-form.pdf" download class="btn-submit" style="text-decoration: none; background: transparent; border: 1px solid var(--accent-amber); color: var(--accent-amber); display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1;">
+          <a href="/static/pdf/admin-privilege-form.pdf" download class="btn-submit" style="text-decoration: none; background: transparent; border: 1px solid var(--accent-amber); color: var(--accent-amber); display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-width: 140px;">
             <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
             DOWNLOAD FORM
           </a>
+          {% if user.role == 'admin' or user.role == 'super_admin' %}
+          <button onclick="triggerTemplateUpload()" class="btn-submit" style="background: rgba(232,168,56,0.15); border: 1px dashed var(--accent-amber); color: var(--accent-amber); display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-width: 140px; cursor: pointer;">
+            <span class="material-symbols-outlined" style="font-size: 18px;">upload_file</span>
+            UPLOAD / REPLACE PDF
+          </button>
+          {% endif %}
         </div>
       </div>
 
@@ -213,5 +219,48 @@
       }
     });
   </script>
+
+  {% if user.role == 'admin' or user.role == 'super_admin' %}
+  <input type="file" id="template-file-input" accept=".pdf" style="display:none;" onchange="handleTemplateFileChange(event)">
+  <script>
+    function triggerTemplateUpload() {
+        document.getElementById('template-file-input').click();
+    }
+
+    async function handleTemplateFileChange(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        if (file.type !== 'application/pdf') {
+            alert('Only PDF files are allowed.');
+            event.target.value = '';
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('form_file', file);
+        formData.append('formName', 'admin-privilege-form');
+
+        try {
+            const res = await fetch('/portal/forms/replace-static', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            if (data.success) {
+                alert('Form template updated successfully!');
+                window.location.reload();
+            } else {
+                alert(data.error || 'Failed to update form template');
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error updating form template');
+        } finally {
+            event.target.value = '';
+        }
+    }
+  </script>
+  {% endif %}
 </body>
 </html>
