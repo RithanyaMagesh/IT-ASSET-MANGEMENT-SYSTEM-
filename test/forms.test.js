@@ -86,8 +86,8 @@ test('Role-gated Printable Forms upload and deletion', async (t) => {
 
     // Create and seed an Employee user
     const empHash = await bcrypt.hash('employeePass123!', 10);
-    await dbRun(testDbPath, "INSERT INTO users (id, username, password, role) VALUES ('emp-u-1', 'empuser', ?, 'employee')", [empHash]);
-    await dbRun(testDbPath, "INSERT INTO employees (id, user_id, employee_no, name, designation, department, location, email) VALUES ('emp-e-1', 'emp-u-1', 'EMP999', 'Test Employee', 'Developer', 'Engineering', 'Main Office', 'emp@test.local')");
+    await dbRun(testDbPath, "INSERT INTO users (id, username, password, role) VALUES ('emp-u-1', 'empuser@cabs.bandom', ?, 'employee')", [empHash]);
+    await dbRun(testDbPath, "INSERT INTO employees (id, user_id, employee_no, drona_id, name, designation, department, location) VALUES ('emp-e-1', 'emp-u-1', 'EMP999', 'empuser@cabs.bandom', 'Test Employee', 'Developer', 'Engineering', 'Main Office')");
     
     // Get Employee Cookie
     const employeeCookie = await login(baseUrl, 'empuser', 'employeePass123!');

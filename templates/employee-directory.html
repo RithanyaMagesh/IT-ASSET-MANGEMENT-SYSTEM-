@@ -657,7 +657,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           <div class="action-left">
             <div class="search-input-wrapper">
               <i data-lucide="search" class="search-icon" width="16" height="16"></i>
-              <input type="text" class="search-input" placeholder="Search by name, email, or ID...">
+              <input type="text" class="search-input" placeholder="Search by name, DRONA ID, or Employee ID...">
             </div>
             
             <div class="filter-pills">
@@ -691,7 +691,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           {% for e in employees %}
           <div class="employee-card fade-up delay-2"
                data-name="{{ e.name }}"
-               data-email="{{ e.email }}"
+               data-drona="{{ e.drona_id }}"
+               data-empno="{{ e.employee_no }}"
                data-id="{{ e.id }}"
                data-dept="{{ e.department }}"
                data-role="{{ e.role }}">
@@ -743,7 +744,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
               {% for e in employees %}
               <tr class="employee-row" style="border-bottom:1px solid rgba(30,42,69,0.5);"
                   data-name="{{ e.name }}"
-                  data-email="{{ e.email }}"
+                  data-drona="{{ e.drona_id }}"
+                  data-empno="{{ e.employee_no }}"
                   data-id="{{ e.id }}"
                   data-dept="{{ e.department }}"
                   data-role="{{ e.role }}">
@@ -752,7 +754,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                     <div class="emp-avatar bg-it" style="width:32px; height:32px; font-size:12px; margin:0; display:flex; align-items:center; justify-content:center; border-radius:50%;">{{ e.initials }}</div>
                     <div>
                       <div style="font-weight:500; font-size:14px; color:var(--text-primary);">{{ e.name }}</div>
-                      <div style="font-size:12px; color:var(--text-secondary);">{{ e.email }}</div>
+                      <div style="font-size:12px; color:var(--text-secondary);">{{ e.drona_id or e.employee_no }}</div>
                     </div>
                   </div>
                 </td>
@@ -814,12 +816,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           // Filter Grid Cards
           cards.forEach(card => {
               const name = card.getAttribute('data-name') ? card.getAttribute('data-name').toLowerCase() : '';
-              const email = card.getAttribute('data-email') ? card.getAttribute('data-email').toLowerCase() : '';
+              const drona = card.getAttribute('data-drona') ? card.getAttribute('data-drona').toLowerCase() : '';
+              const empno = card.getAttribute('data-empno') ? card.getAttribute('data-empno').toLowerCase() : '';
               const id = card.getAttribute('data-id') ? card.getAttribute('data-id').toLowerCase() : '';
               const cDept = card.getAttribute('data-dept') || '';
               const cRole = card.getAttribute('data-role') || '';
               
-              const matchesSearch = !q || name.includes(q) || email.includes(q) || id.includes(q);
+              const matchesSearch = !q || name.includes(q) || drona.includes(q) || empno.includes(q) || id.includes(q);
               const matchesDept = !dept || cDept === dept;
               const matchesRole = !role || cRole === role;
               
@@ -834,12 +837,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           // Filter Table Rows
           rows.forEach(row => {
               const name = row.getAttribute('data-name') ? row.getAttribute('data-name').toLowerCase() : '';
-              const email = row.getAttribute('data-email') ? row.getAttribute('data-email').toLowerCase() : '';
+              const drona = row.getAttribute('data-drona') ? row.getAttribute('data-drona').toLowerCase() : '';
+              const empno = row.getAttribute('data-empno') ? row.getAttribute('data-empno').toLowerCase() : '';
               const id = row.getAttribute('data-id') ? row.getAttribute('data-id').toLowerCase() : '';
               const rDept = row.getAttribute('data-dept') || '';
               const rRole = row.getAttribute('data-role') || '';
               
-              const matchesSearch = !q || name.includes(q) || email.includes(q) || id.includes(q);
+              const matchesSearch = !q || name.includes(q) || drona.includes(q) || empno.includes(q) || id.includes(q);
               const matchesDept = !dept || rDept === dept;
               const matchesRole = !role || rRole === role;
               

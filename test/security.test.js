@@ -121,7 +121,7 @@ test('security headers and legacy page whitelist are enforced', async function(t
   const employeeHash = await bcrypt.hash('empPassword123!', 10);
   await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('route-emp-user','routeemp',?,?)", [employeeHash, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('route-emp','route-emp-user','ROUTE-1','Route Emp','route@ex.com','IT','Pune','active')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status)VALUES('route-emp','route-emp-user','ROUTE-1','route@cabs.bandom','Route Emp','IT','Pune','active')");
   const employeeCookie = await loginForCookie(baseUrl, 'routeemp', 'empPassword123!');
   const blocked = await fetch(baseUrl + '/employee-directory', {
     headers: { cookie: employeeCookie },
@@ -188,15 +188,15 @@ test('T2+T3: enumeration - collision/wrong-pw/no-user all return identical 401 b
     "INSERT INTO users(id,username,password,role)VALUES('cu2','col-bravo',?,?)",
     [hB, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status,pis_pin)VALUES('ce1','cu1','COL-1','Col One','col1@ex.com','IT','Pune','active','PIN-COLDUP')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status,pis_pin)VALUES('ce1','cu1','COL-1','col1@cabs.bandom','Col One','IT','Pune','active','PIN-COLDUP')");
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status,pis_pin)VALUES('ce2','cu2','COL-2','Col Two','col2@ex.com','IT','Pune','active','PIN-COLDUP')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status,pis_pin)VALUES('ce2','cu2','COL-2','col2@cabs.bandom','Col Two','IT','Pune','active','PIN-COLDUP')");
   const hV = await bcrypt.hash('correctPw!ABC', 10);
   await dbRun(dbPath,
     "INSERT INTO users(id,username,password,role)VALUES('eu1','enumuser',?,?)",
     [hV, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('ee1','eu1','ENUM-1','Enum User','enum@ex.com','IT','Pune','active')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status)VALUES('ee1','eu1','ENUM-1','enum@cabs.bandom','Enum User','IT','Pune','active')");
 
   // T2: collision → generic auth error
   const rC = await loginRaw(baseUrl, 'PIN-COLDUP', 'pwA!secureXX');
@@ -248,7 +248,7 @@ test('T4+T5: deactivated account - wrong-pw hides status correct-pw reveals it',
   const h = await bcrypt.hash(correctPw, 10);
   await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('du1','deactuser',?,?)", [h, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('de1','du1','DEACT-1','Deact User','deact@ex.com','IT','Pune','inactive')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status)VALUES('de1','du1','DEACT-1','deact@cabs.bandom','Deact User','IT','Pune','inactive')");
 
   // T4: wrong password → MUST return generic auth error, NOT reveal deactivated status
   const rW = await loginRaw(baseUrl, 'deactuser', 'wrongPassword!');
@@ -288,7 +288,7 @@ test('T6: new employee sync - hashed temp pw in report never in logs must_change
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
   const buf = await buildEmpWorkbook([{
-    employeeId: 'NEW-EMP-9001', fullName: 'New Hire Test', email: 'newhire9001@example.com'
+    employeeId: 'NEW-EMP-9001', fullName: 'New Hire Test', DronaId: 'newhire9001@cabs.bandom'
   }]);
   const reportHtml = await uploadSync(baseUrl, adminCookie, buf, 200);
 
@@ -338,29 +338,29 @@ test('T7: existing user password survives resync unchanged', async function(t) {
   const origH = await bcrypt.hash(origPw, 10);
   const chanH = await bcrypt.hash(changedPw, 10);
 
-  await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('resync-u1','resyncuser',?,?)",
+  await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('resync-u1','resync@cabs.bandom',?,?)",
     [origH, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('resync-e1','resync-u1','RESYNC-EMP-001','Resync User','resync@ex.com','IT','Pune','active')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status)VALUES('resync-e1','resync-u1','RESYNC-EMP-001','resync@cabs.bandom','Resync User','IT','Pune','active')");
 
   // Simulate user changing their password (direct DB update)
   await dbRun(dbPath, "UPDATE users SET password=? WHERE id='resync-u1'", [chanH]);
 
-  const rBefore = await loginRaw(baseUrl, 'resyncuser', changedPw);
+  const rBefore = await loginRaw(baseUrl, 'resync@cabs.bandom', changedPw);
   assert.equal(rBefore.status, 302, 'Changed pw must work before resync');
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
   const buf = await buildEmpWorkbook([{
-    employeeId: 'RESYNC-EMP-001', fullName: 'Resync User Updated', email: 'resync@ex.com'
+    employeeId: 'RESYNC-EMP-001', fullName: 'Resync User Updated', DronaId: 'resync@cabs.bandom'
   }]);
   await uploadSync(baseUrl, adminCookie, buf, 200);
 
   // After resync: changed pw must still work
-  const rAfterC = await loginRaw(baseUrl, 'resyncuser', changedPw);
+  const rAfterC = await loginRaw(baseUrl, 'resync@cabs.bandom', changedPw);
   assert.equal(rAfterC.status, 302, 'Changed pw must survive resync. stderr=' + stderr);
 
   // After resync: original (pre-change) pw must fail
-  const rAfterO = await loginRaw(baseUrl, 'resyncuser', origPw);
+  const rAfterO = await loginRaw(baseUrl, 'resync@cabs.bandom', origPw);
   assert.equal(rAfterO.status, 401, 'Original pre-change pw must NOT work after resync');
 });
 
@@ -383,13 +383,13 @@ test('T8: omitted employee deactivated and assigned asset reclaimed', async func
   const empH = await bcrypt.hash('Emp!Secure123', 10);
   await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('offb-u1','offbuser',?,?)", [empH, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('offb-e1','offb-u1','OFFB-EMP-001','Offboard User','offb@ex.com','IT','Pune','active')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status)VALUES('offb-e1','offb-u1','OFFB-EMP-001','offb@cabs.bandom','Offboard User','IT','Pune','active')");
   await dbRun(dbPath,
     "INSERT INTO assets(id,asset_tag,brand,model,serial_number,category,status,current_owner_id)VALUES('offb-ast-1','AST-OFFB-1','Dell','Latitude','SN-OFFB-1','Laptop','assigned','offb-e1')");
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
   const buf = await buildEmpWorkbook([{
-    employeeId: 'DUMMY-KEEPER', fullName: 'Dummy Keeper', email: 'dummy@ex.com'
+    employeeId: 'DUMMY-KEEPER', fullName: 'Dummy Keeper', DronaId: 'dummy@cabs.bandom'
   }]);
   await uploadSync(baseUrl, adminCookie, buf, 200);
 
@@ -432,13 +432,13 @@ test('T9: rehire in sheet does not auto-reactivate deactivated employee', async 
   await waitForHealth(baseUrl, child);
 
   const rH = await bcrypt.hash('Rehire!Secure123', 10);
-  await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('rhr-u1','rehireuser',?,?)", [rH, 'employee']);
+  await dbRun(dbPath, "INSERT INTO users(id,username,password,role)VALUES('rhr-u1','rehire@cabs.bandom',?,?)", [rH, 'employee']);
   await dbRun(dbPath,
-    "INSERT INTO employees(id,user_id,employee_no,name,email,department,location,status)VALUES('rhr-e1','rhr-u1','RHR-EMP-001','Rehire User','rehire@ex.com','IT','Pune','inactive')");
+    "INSERT INTO employees(id,user_id,employee_no,drona_id,name,department,location,status)VALUES('rhr-e1','rhr-u1','RHR-EMP-001','rehire@cabs.bandom','Rehire User','IT','Pune','inactive')");
 
   const adminCookie = await loginForCookie(baseUrl, 'testadmin', 'StrongTestPassword123!');
   const buf = await buildEmpWorkbook([{
-    employeeId: 'RHR-EMP-001', fullName: 'Rehire User', email: 'rehire@ex.com'
+    employeeId: 'RHR-EMP-001', fullName: 'Rehire User', DronaId: 'rehire@cabs.bandom'
   }]);
   await uploadSync(baseUrl, adminCookie, buf, 200);
 
@@ -447,7 +447,7 @@ test('T9: rehire in sheet does not auto-reactivate deactivated employee', async 
   assert.equal(emp.status, 'inactive', 'Resynced inactive employee MUST remain inactive. Got: ' + emp.status);
 
   // Login must still be rejected with deactivated message
-  const rLogin = await loginRaw(baseUrl, 'rehireuser', 'Rehire!Secure123');
+  const rLogin = await loginRaw(baseUrl, 'rehire@cabs.bandom', 'Rehire!Secure123');
   assert.equal(rLogin.status, 401, 'Resynced inactive login must still be rejected. Got: ' + rLogin.status);
   const lb = await rLogin.text();
   assert.match(lb, /Account is deactivated/i,
@@ -476,7 +476,7 @@ test('T10: header validation checks presence of mandatory columns not exact set'
   const bufA = await buildEmpWorkbook([{
     employeeId: 'HDR-EMP-001',
     fullName: 'Header Test User',
-    email: 'hdrtest@ex.com',
+    DronaId: 'hdrtest@cabs.bandom',
     GovId: 'GV-001',
     dob: '1990-01-01',
     title: 'Engineer'
@@ -488,7 +488,7 @@ test('T10: header validation checks presence of mandatory columns not exact set'
   assert.ok(empA, 'Case A: employee row must be created');
 
   // Case B: missing mandatory column (fullName) → must 400, zero rows written
-  const bufB = await buildEmpWorkbook([{ employeeId: 'HDR-EMP-002', email: 'hdrtest2@ex.com', GovId: 'GV-002' }]);
+  const bufB = await buildEmpWorkbook([{ employeeId: 'HDR-EMP-002', DronaId: 'hdrtest2@cabs.bandom', GovId: 'GV-002' }]);
   const form2 = new FormData();
   form2.append('excel_file',
     new Blob([bufB], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),

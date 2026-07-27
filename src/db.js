@@ -8,7 +8,21 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const bcrypt = require('bcrypt');
+const { v4: uuidv4 } = require('uuid');
 const dbEvents = require('./events');
+
+function formatDronaId(input) {
+    if (!input || typeof input !== 'string') return null;
+    let clean = input.trim().toLowerCase();
+    if (clean.includes('@')) {
+        clean = clean.split('@')[0];
+    }
+    clean = clean.replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '');
+    if (!clean) clean = 'user';
+    return `${clean}@cabs.bandom`;
+}
 
 let schemaWarnings = [];
 
@@ -49,20 +63,29 @@ function initDB() {
             // 2. Employees Table (Represents the organizational staff hierarchy)
             db.run(`CREATE TABLE IF NOT EXISTS employees (
                 id TEXT PRIMARY KEY,
-                user_id TEXT UNIQUE,
+                user_id TEXT UNIQUE NOT NULL,
                 name TEXT NOT NULL,
-                email TEXT UNIQUE,
+                employee_no TEXT UNIQUE NOT NULL,
+                drona_id TEXT UNIQUE NOT NULL,
                 phone TEXT,
-                department TEXT NOT NULL,
-                location TEXT NOT NULL, 
+                department TEXT NOT NULL DEFAULT 'Administration',
+                location TEXT NOT NULL DEFAULT 'Headquarters', 
                 designation TEXT, 
                 join_date TEXT, 
                 manager_id TEXT,
                 emergency_contact TEXT,
                 address TEXT,
                 status TEXT NOT NULL DEFAULT 'active',
+                pis_pin TEXT,
+                gov_id TEXT,
+                title TEXT,
+                gender TEXT,
+                ext TEXT,
+                dob DATE,
+                group_number TEXT,
+                division_number TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
             )`);
 
             // 3. Assets Table (Tracks physical and virtual IT assets)
@@ -223,7 +246,6 @@ function initDB() {
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )`);
 
-
             // 12. Additional schema migrations and dynamic columns
             db.run(`SELECT 1`, (err) => {
                 if (err) return reject(err);
@@ -333,66 +355,139 @@ function initDB() {
 
                         db.all("PRAGMA table_info(employees)", (err, empRows) => {
                             if (err) return reject(err);
-                            
-                            const emailCol = empRows.find(r => r.name === 'email');
-                            if (emailCol && emailCol.notnull === 1) {
-                                console.log("Migrating employees table: dropping NOT NULL on email column...");
-                                const existingEmpCols = empRows.map(r => r.name);
-                                db.serialize(() => {
-                                    db.run("PRAGMA foreign_keys=OFF;");
-                                    db.run("BEGIN TRANSACTION;");
-                                    db.run(`CREATE TABLE employees_new (
-                                        id TEXT PRIMARY KEY,
-                                        user_id TEXT UNIQUE,
-                                        name TEXT NOT NULL,
-                                        email TEXT UNIQUE,
-                                        phone TEXT,
-                                        department TEXT NOT NULL,
-                                        location TEXT NOT NULL, 
-                                        designation TEXT, 
-                                        join_date TEXT, 
-                                        manager_id TEXT,
-                                        emergency_contact TEXT,
-                                        address TEXT,
-                                        status TEXT NOT NULL DEFAULT 'active',
-                                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                                        employee_no TEXT,
-                                        drona_id TEXT,
-                                        gov_id TEXT,
-                                        pis_pin TEXT,
-                                        group_number TEXT,
-                                        division_number TEXT,
-                                        title TEXT,
-                                        gender TEXT,
-                                        ext TEXT,
-                                        dob DATE,
-                                        FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
-                                    );`);
-                                    
-                                    const allPotentialCols = [
-                                        'id', 'user_id', 'name', 'email', 'phone', 'department', 'location', 
-                                        'designation', 'join_date', 'manager_id', 'emergency_contact', 'address', 
-                                        'status', 'created_at', 'employee_no', 'drona_id', 'gov_id', 'pis_pin', 
-                                        'group_number', 'division_number', 'title', 'gender', 'ext', 'dob'
-                                    ];
-                                    const colsToCopy = allPotentialCols.filter(c => existingEmpCols.includes(c));
-                                    const colsStr = colsToCopy.join(', ');
-                                    db.run(`INSERT INTO employees_new (${colsStr}) SELECT ${colsStr} FROM employees;`);
-                                    db.run("DROP TABLE employees;");
-                                    db.run("ALTER TABLE employees_new RENAME TO employees;");
-                                    db.run("COMMIT;", (commitErr) => {
-                                        db.run("PRAGMA foreign_keys=ON;");
-                                        if (commitErr) return reject(commitErr);
-                                        db.all("PRAGMA table_info(employees)", (reQueryErr, updatedEmpRows) => {
-                                            if (reQueryErr) return reject(reQueryErr);
-                                            processEmployeesTable(updatedEmpRows);
-                                            proceedToUsers();
+                            const colNames = empRows.map(c => c.name);
+                            const needsEmpMig = colNames.includes('email') || !colNames.includes('drona_id');
+
+                            const checkPendingImports = () => {
+                                db.all("PRAGMA table_info(pending_imports)", (pErr, pCols) => {
+                                    if (pErr || !pCols) return proceedToUsers();
+                                    const pNames = pCols.map(c => c.name);
+                                    if (pNames.includes('owner_email') && !pNames.includes('owner_drona_id')) {
+                                        db.run("ALTER TABLE pending_imports RENAME COLUMN owner_email TO owner_drona_id;", (renErr) => {
+                                            if (renErr) return proceedToUsers();
+                                            db.all("SELECT id, owner_drona_id FROM pending_imports", (selErr, pRows) => {
+                                                if (selErr || !pRows || pRows.length === 0) return proceedToUsers();
+                                                let pCompleted = 0;
+                                                pRows.forEach(pRow => {
+                                                    if (pRow.owner_drona_id) {
+                                                        const formatted = formatDronaId(pRow.owner_drona_id);
+                                                        db.run("UPDATE pending_imports SET owner_drona_id = ? WHERE id = ?", [formatted, pRow.id], () => {
+                                                            pCompleted++;
+                                                            if (pCompleted === pRows.length) proceedToUsers();
+                                                        });
+                                                    } else {
+                                                        pCompleted++;
+                                                        if (pCompleted === pRows.length) proceedToUsers();
+                                                    }
+                                                });
+                                            });
+                                        });
+                                    } else {
+                                        proceedToUsers();
+                                    }
+                                });
+                            };
+
+                            if (needsEmpMig) {
+                                db.all("SELECT * FROM employees", (err, rows) => {
+                                    if (err) return reject(err);
+                                    db.serialize(() => {
+                                        db.run("PRAGMA foreign_keys=OFF;");
+                                        db.run("BEGIN TRANSACTION;");
+                                        db.run(`CREATE TABLE employees_new (
+                                            id TEXT PRIMARY KEY,
+                                            user_id TEXT UNIQUE NOT NULL,
+                                            name TEXT NOT NULL,
+                                            employee_no TEXT UNIQUE NOT NULL,
+                                            drona_id TEXT UNIQUE NOT NULL,
+                                            phone TEXT,
+                                            department TEXT NOT NULL DEFAULT 'Administration',
+                                            location TEXT NOT NULL DEFAULT 'Headquarters',
+                                            designation TEXT,
+                                            join_date TEXT,
+                                            manager_id TEXT,
+                                            emergency_contact TEXT,
+                                            address TEXT,
+                                            status TEXT NOT NULL DEFAULT 'active',
+                                            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                                            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                                        );`, (createErr) => {
+                                            if (createErr) { db.run("ROLLBACK;"); return reject(createErr); }
+
+                                            const usedDrona = new Set();
+                                            const usedEmp = new Set();
+                                            let completed = 0;
+
+                                            const finalizeEmpMig = () => {
+                                                db.run("DROP TABLE employees;", (dropErr) => {
+                                                    if (dropErr) { db.run("ROLLBACK;"); return reject(dropErr); }
+                                                    db.run("ALTER TABLE employees_new RENAME TO employees;", (renameErr) => {
+                                                        if (renameErr) { db.run("ROLLBACK;"); return reject(renameErr); }
+                                                        db.run("COMMIT;", (commitErr) => {
+                                                            db.run("PRAGMA foreign_keys=ON;");
+                                                            if (commitErr) return reject(commitErr);
+                                                            checkPendingImports();
+                                                        });
+                                                    });
+                                                });
+                                            };
+
+                                            if (rows.length === 0) return finalizeEmpMig();
+
+                                            rows.forEach((row, idx) => {
+                                                let rawHandle = colNames.includes('drona_id') && row.drona_id ? row.drona_id : 
+                                                               (colNames.includes('email') && row.email ? row.email : row.name);
+                                                let baseDrona = formatDronaId(rawHandle || ('user_' + idx));
+                                                let finalDrona = baseDrona;
+                                                let c = 1;
+                                                while (usedDrona.has(finalDrona)) {
+                                                    const h = baseDrona.split('@')[0];
+                                                    finalDrona = `${h}_${c}@cabs.bandom`;
+                                                    c++;
+                                                }
+                                                usedDrona.add(finalDrona);
+
+                                                let baseEmp = colNames.includes('employee_no') && row.employee_no ? row.employee_no : ('EMP_MIG_' + (idx + 1));
+                                                let finalEmp = baseEmp;
+                                                c = 1;
+                                                while (usedEmp.has(finalEmp)) {
+                                                    finalEmp = `${baseEmp}_${c}`;
+                                                    c++;
+                                                }
+                                                usedEmp.add(finalEmp);
+
+                                                const processInsert = (validUserId) => {
+                                                    db.run(`INSERT INTO employees_new (
+                                                        id, user_id, name, employee_no, drona_id, phone, department, location, designation, join_date, manager_id, status
+                                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+                                                        row.id, validUserId, row.name, finalEmp, finalDrona,
+                                                        row.phone, row.department || 'Administration', row.location || 'Headquarters',
+                                                        row.designation, row.join_date, row.manager_id, row.status || 'active'
+                                                    ], (insErr) => {
+                                                        if (insErr) { db.run("ROLLBACK;"); return reject(insErr); }
+                                                        completed++;
+                                                        if (completed === rows.length) finalizeEmpMig();
+                                                    });
+                                                };
+
+                                                if (!row.user_id) {
+                                                    const newUid = uuidv4();
+                                                    const randomSecret = crypto.randomBytes(32).toString('hex');
+                                                    const secureHash = bcrypt.hashSync(randomSecret, 10);
+                                                    db.run(`INSERT INTO users (id, username, password, role, must_change_password) VALUES (?, ?, ?, 'employee', 1)`, 
+                                                        [newUid, finalDrona, secureHash], (uErr) => {
+                                                            if (uErr) { db.run("ROLLBACK;"); return reject(uErr); }
+                                                            processInsert(newUid);
+                                                        });
+                                                } else {
+                                                    processInsert(row.user_id);
+                                                }
+                                            });
                                         });
                                     });
                                 });
                             } else {
-                                processEmployeesTable(empRows);
-                                proceedToUsers();
+                                checkPendingImports();
                             }
                         });
 
@@ -435,17 +530,22 @@ function initDB() {
                                             // Conditional Index Creation for employees
                                              const checkAndCreateIndex = (colName, indexName) => {
                                                  return new Promise((res, rej) => {
-                                                     db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
-                                                         if (err) return rej(err);
-                                                         if (rows && rows.length > 0) {
-                                                             schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
-                                                             res();
-                                                         } else {
-                                                             db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
-                                                                 if (err) rej(err);
-                                                                 else res();
-                                                             });
-                                                         }
+                                                     db.all(`PRAGMA table_info(employees)`, (pErr, cols) => {
+                                                         if (pErr) return rej(pErr);
+                                                         const hasCol = cols && cols.some(c => c.name === colName);
+                                                         if (!hasCol) return res();
+                                                         db.all(`SELECT ${colName}, COUNT(*) as c FROM employees WHERE ${colName} IS NOT NULL GROUP BY ${colName} HAVING c > 1`, (err, rows) => {
+                                                             if (err) return rej(err);
+                                                             if (rows && rows.length > 0) {
+                                                                 schemaWarnings.push(`Duplicate values found in employees.${colName}. Skipping unique index creation.`);
+                                                                 res();
+                                                             } else {
+                                                                 db.run(`CREATE UNIQUE INDEX IF NOT EXISTS ${indexName} ON employees(${colName}) WHERE ${colName} IS NOT NULL`, (err) => {
+                                                                     if (err) rej(err);
+                                                                     else res();
+                                                                 });
+                                                             }
+                                                         });
                                                      });
                                                  });
                                              };
@@ -620,5 +720,6 @@ module.exports = {
     run,
     get,
     transaction,
+    formatDronaId,
     getSchemaWarnings: () => schemaWarnings
 };

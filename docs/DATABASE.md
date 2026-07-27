@@ -71,12 +71,13 @@ Represents the organizational staff hierarchy and holds imported employee metada
   * `user_id` $\rightarrow$ `users(id)` (`ON DELETE SET NULL`)
 * **Columns:**
   * `id` (`TEXT PRIMARY KEY`): Internal employee identifier.
-  * `user_id` (`TEXT UNIQUE`): Foreign key referencing the authenticated user account.
+  * `user_id` (`TEXT UNIQUE NOT NULL`): Foreign key referencing the 1-to-1 authenticated user account.
+  * `employee_no` (`TEXT UNIQUE NOT NULL`): Official employee ID / badge number (primary identity attribute).
+  * `drona_id` (`TEXT UNIQUE NOT NULL`): DRONA ID formatted as `[user_name]@cabs.bandom` (primary identity attribute).
   * `name` (`TEXT NOT NULL`): Full employee name.
-  * `email` (`TEXT UNIQUE NOT NULL`): Corporate email address.
   * `phone` (`TEXT`): Primary phone contact.
-  * `department` (`TEXT NOT NULL`): Department assignment.
-  * `location` (`TEXT NOT NULL`): Office or site location.
+  * `department` (`TEXT NOT NULL DEFAULT 'Administration'`): Department assignment.
+  * `location` (`TEXT NOT NULL DEFAULT 'Headquarters'`): Office or site location.
   * `designation` (`TEXT`): Official job title.
   * `join_date` (`TEXT`): Date of employment start.
   * `manager_id` (`TEXT`): ID of line manager.
@@ -84,9 +85,7 @@ Represents the organizational staff hierarchy and holds imported employee metada
   * `address` (`TEXT`): Physical home address.
   * `status` (`TEXT NOT NULL DEFAULT 'active'`): Operational status (`active`, `inactive`).
   * **Imported Metadata Fields:**
-    * `employee_no` (`TEXT`): Official employee badge number.
-    * `pis_pin` (`TEXT`): PIS identifier code (used as a secondary login lookup, non-secret).
-    * `drona_id` (`TEXT`): Corporate network ID.
+    * `pis_pin` (`TEXT`): PIS identifier code.
     * `gov_id` (`TEXT`): National/Government identification number.
     * `title` (`TEXT`): Salutation (e.g. Mr., Ms., Dr.).
     * `gender` (`TEXT`): Gender identifier.

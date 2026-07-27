@@ -34,8 +34,18 @@ async function seedData() {
     // Super Admin
     const superAdminUserId = uuidv4();
     const superAdminEmpId = uuidv4();
-    users.push({ id: superAdminUserId, username: 'admin', password: passwordHash, role: 'super_admin' });
-    employees.push({ id: superAdminEmpId, user_id: superAdminUserId, name: 'Sanjay Kumar', email: 'superadmin@dsampada-cabs.org', phone: '9876543210', department: 'IT', location: 'Bengaluru', status: 'active' });
+    users.push({ id: superAdminUserId, username: 'superadmin@cabs.bandom', password: passwordHash, role: 'super_admin' });
+    employees.push({
+        id: superAdminEmpId,
+        user_id: superAdminUserId,
+        employee_no: 'EMP000',
+        drona_id: 'superadmin@cabs.bandom',
+        name: 'Sanjay Kumar',
+        phone: '9876543210',
+        department: 'Administration',
+        location: 'Headquarters',
+        status: 'active'
+    });
 
     // 3 Admins
     for (let i = 0; i < 3; i++) {
@@ -43,10 +53,20 @@ async function seedData() {
         const empId = uuidv4();
         const fname = getRandomItem(firstNames);
         const lname = getRandomItem(lastNames);
-        const username = `admin${i+1}`;
-        const email = `${fname.toLowerCase()}.${lname.toLowerCase()}_admin@dsampada-cabs.org`;
-        users.push({ id: userId, username: username, password: passwordHash, role: 'admin' });
-        employees.push({ id: empId, user_id: userId, name: `${fname} ${lname}`, email: email, phone: `987654321${i+1}`, department: 'IT', location: getRandomItem(locations), status: 'active' });
+        const dronaId = `admin${i+1}@cabs.bandom`;
+        const empNo = `EMP00${i+1}`;
+        users.push({ id: userId, username: dronaId, password: passwordHash, role: 'admin' });
+        employees.push({
+            id: empId,
+            user_id: userId,
+            employee_no: empNo,
+            drona_id: dronaId,
+            name: `${fname} ${lname}`,
+            phone: `987654321${i+1}`,
+            department: 'Administration',
+            location: 'Headquarters',
+            status: 'active'
+        });
     }
 
     // 35 Employees
@@ -55,17 +75,27 @@ async function seedData() {
         const empId = uuidv4();
         const fname = getRandomItem(firstNames);
         const lname = getRandomItem(lastNames);
-        const username = `user${i+1}`;
-        const email = `${fname.toLowerCase()}.${lname.toLowerCase()}${i}@dsampada-cabs.org`;
-        users.push({ id: userId, username: username, password: passwordHash, role: 'employee' });
-        employees.push({ id: empId, user_id: userId, name: `${fname} ${lname}`, email: email, phone: `98${getRandomInt(10000000, 99999999)}`, department: getRandomItem(departments), location: getRandomItem(locations), status: 'active' });
+        const dronaId = `user${i+1}@cabs.bandom`;
+        const empNo = `EMP${1001 + i}`;
+        users.push({ id: userId, username: dronaId, password: passwordHash, role: 'employee' });
+        employees.push({
+            id: empId,
+            user_id: userId,
+            employee_no: empNo,
+            drona_id: dronaId,
+            name: `${fname} ${lname}`,
+            phone: `98${getRandomInt(10000000, 99999999)}`,
+            department: getRandomItem(departments),
+            location: getRandomItem(locations),
+            status: 'active'
+        });
     }
 
     for (const u of users) {
         await run(`INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, ?)`, [u.id, u.username, u.password, u.role]);
     }
     for (const e of employees) {
-        await run(`INSERT INTO employees (id, user_id, name, email, phone, department, location, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [e.id, e.user_id, e.name, e.email, e.phone, e.department, e.location, e.status]);
+        await run(`INSERT INTO employees (id, user_id, employee_no, drona_id, name, phone, department, location, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [e.id, e.user_id, e.employee_no, e.drona_id, e.name, e.phone, e.department, e.location, e.status]);
     }
 
     // 2. Generate Assets

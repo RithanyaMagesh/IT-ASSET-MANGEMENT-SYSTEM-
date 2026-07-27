@@ -15,7 +15,7 @@ const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
 const crypto = require('crypto');
-const { db, initDB, query, get, run, transaction, getSchemaWarnings } = require('./db');
+const { db, initDB, query, get, run, transaction, formatDronaId, getSchemaWarnings } = require('./db');
 const dbEvents = require('./events');
 const multer = require('multer');
 const readXlsxFile = require('read-excel-file/node');
@@ -477,37 +477,38 @@ app.post('/login', loginLimiter, async (req, res) => {
     }
 
     try {
-        // 2. Query only authentication-related fields (PII Minimization)
+        const formattedDrona = formatDronaId(identifier);
+
+        // 2. Query only authentication-related fields (username, drona_id, employee_no)
         const rows = await query(`
             SELECT u.id, u.username, u.password, u.role, 
                    e.status as emp_status, e.id as emp_id,
-                   e.employee_no, e.email as emp_email, e.pis_pin
+                   e.employee_no, e.drona_id as emp_drona_id
             FROM users u
             LEFT JOIN employees e ON u.id = e.user_id
             WHERE u.username = ? 
-               OR e.employee_no = ? 
-               OR e.email = ? 
-               OR e.pis_pin = ?
-        `, [identifier, identifier, identifier, identifier]);
+               OR u.username = ?
+               OR e.drona_id = ? 
+               OR e.employee_no = ?
+        `, [identifier, formattedDrona, formattedDrona, identifier]);
 
         let matchedUser = null;
 
         if (rows.length > 0) {
-            // 3. Prioritized resolution checks (strict priority order to resolve collision)
-            const priorities = [
-                row => row.username === identifier,
-                row => row.employee_no === identifier,
-                row => row.emp_email === identifier,
-                row => row.pis_pin === identifier
+            // 3. Prioritized resolution checks (strict priority walk)
+            const priorityTiers = [
+                row => row.username === identifier || row.username === formattedDrona, // Tier 1: Username / Drona match
+                row => row.emp_drona_id === formattedDrona,                            // Tier 2: Drona ID match
+                row => row.employee_no === identifier                                  // Tier 3: Employee ID match
             ];
 
-            for (const check of priorities) {
-                const matches = rows.filter(check);
+            for (const checkTier of priorityTiers) {
+                const matches = rows.filter(checkTier);
                 if (matches.length === 1) {
                     matchedUser = matches[0];
                     break;
                 } else if (matches.length > 1) {
-                    console.error(`[security] identifier collision: "${identifier}" matched ${matches.length} accounts at priority tier ${priorities.indexOf(check) + 1}`);
+                    console.error(`[security] identifier collision: "${identifier}" matched ${matches.length} accounts at priority tier ${priorityTiers.indexOf(checkTier) + 1}`);
                     await bcrypt.compare(password, DUMMY_HASH); // maintain timing parity
                     return res.status(401).render('index.html', { error: 'Invalid username or password' });
                 }
@@ -650,6 +651,13 @@ app.get('/portal', requireAuth, async (req, res) => {
 
         const forms = await query(`SELECT * FROM forms ORDER BY created_at DESC`);
 
+        // Fetch policies and index them by id
+        const policiesList = await query(`SELECT * FROM policies`);
+        const policies = {};
+        policiesList.forEach(p => {
+            policies[p.id] = p;
+        });
+
         console.log("PORTAL GET - User:", req.user.username, "Role:", req.user.role, "Employee:", req.employee, "Assets Count:", assignedAssets.length);
 
         res.render('employee-portal.html', {
@@ -657,7 +665,8 @@ app.get('/portal', requireAuth, async (req, res) => {
             employee: req.employee,
             stats,
             assignedAssets,
-            forms
+            forms,
+            policies
         });
     } catch (err) {
         console.error('Error loading portal:', err);
@@ -1630,7 +1639,7 @@ app.get('/inventory/export', requireAuth, async (req, res) => {
  */
 app.get('/assets/import-template', requireAuth, async (req, res) => {
     const ws_data = [
-        ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'workstation_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_email']
+        ['asset_tag', 'brand', 'model', 'serial_number', 'category', 'department', 'location', 'purchase_date', 'warranty_date', 'purchase_cost', 'status', 'sl_no', 'monitor_make', 'monitor_serial_no', 'asset_owner_pl_no', 'asset_usage_status', 'in_warranty_status', 'workstation_serial_no', 'host_name', 'group_name', 'division', 'user_name', 'designation', 'ip_address', 'mac_address', 'network_type', 'drona_domain', 'os_version', 'antivirus_status', 'usb_status', 'admin_privilege', 'owner_drona_id']
     ];
     const buf = await buildExcelBuffer('Template', ws_data);
     res.setHeader('Content-Disposition', 'attachment; filename="asset_import_template.xlsx"');
@@ -1733,7 +1742,7 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                     }
 
                     const rawId = normRow.assetownerplno || normRow.employeeid || normRow.plno;
-                    const rawEmail = normRow.owneremail || normRow.employeeemail || normRow.email;
+                    const rawDrona = normRow.ownerdronaid || normRow.dronaid || normRow.owneremail || normRow.email;
                     const rawName = normRow.username || normRow.fullname || normRow.employeename || normRow.assetownername;
 
                     if (rawId) {
@@ -1742,9 +1751,9 @@ app.post('/assets/import', requireAuth, upload.single('excel_file'), async (req,
                         if (emp) current_owner_id = emp.id;
                     }
 
-                    if (!current_owner_id && rawEmail) {
-                        const emailStr = String(rawEmail).trim();
-                        const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(email) = LOWER(?)`, [emailStr]);
+                    if (!current_owner_id && rawDrona) {
+                        const formattedDrona = formatDronaId(rawDrona);
+                        const emp = await tx.get(`SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [formattedDrona]);
                         if (emp) current_owner_id = emp.id;
                     }
 
@@ -2126,8 +2135,10 @@ app.post('/assets', requireAuth, async (req, res) => {
         }
 
         let current_owner_id = null;
-        if (req.body.owner_email) {
-            const emp = await get(`SELECT id FROM employees WHERE email = ?`, [String(req.body.owner_email).trim()]);
+        if (req.body.owner_drona_id || req.body.owner_email) {
+            const rawOwner = req.body.owner_drona_id || req.body.owner_email;
+            const formattedOwner = formatDronaId(rawOwner);
+            const emp = await get(`SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [formattedOwner]);
             if (emp) current_owner_id = emp.id;
         }
         if (!current_owner_id && req.body.employee_id) {
@@ -2426,16 +2437,16 @@ app.get('/users/new', requireAuth, requireAdmin, (req, res) => {
 });
 
 app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
-    let { name, email, department, role, location, phone, designation, join_date, manager_id,
+    let { name, department, role, location, phone, designation, join_date, manager_id,
           employee_no, drona_id, gov_id } = req.body;
     location = location || "Head Office";
     employee_no = employee_no ? String(employee_no).trim() : null;
-    drona_id = drona_id ? String(drona_id).trim() : null;
+    drona_id = drona_id ? formatDronaId(drona_id) : null;
     gov_id = gov_id ? String(gov_id).trim() : null;
     try {
         const managers = await getManagers();
-        if (!name || !department || !role || !employee_no) {
-            return res.render('add-user.html', { error: 'Please fill all mandatory fields (including Employee ID)', managers });
+        if (!name || !department || !role || !employee_no || !drona_id) {
+            return res.render('add-user.html', { error: 'Please fill all mandatory fields (Both Drona ID and Employee ID are required)', managers });
         }
         if (!['employee', 'admin', 'super_admin'].includes(role) || (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin')) {
             return res.status(403).render('add-user.html', { error: 'You cannot create a user with that role', managers });
@@ -2445,11 +2456,9 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
         const existingEmpNo = await get(`SELECT id FROM employees WHERE employee_no = ?`, [employee_no]);
         if (existingEmpNo) return res.render('add-user.html', { error: `Employee ID "${employee_no}" already exists`, managers });
 
-        // Uniqueness: drona_id (if provided)
-        if (drona_id) {
-            const existingDrona = await get(`SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [drona_id]);
-            if (existingDrona) return res.render('add-user.html', { error: `DRONA ID "${drona_id}" is already in use`, managers });
-        }
+        // Uniqueness: drona_id
+        const existingDrona = await get(`SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [drona_id]);
+        if (existingDrona) return res.render('add-user.html', { error: `DRONA ID "${drona_id}" is already in use`, managers });
 
         // Uniqueness: gov_id (if provided)
         if (gov_id) {
@@ -2457,34 +2466,7 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             if (existingGov) return res.render('add-user.html', { error: `Govt ID "${gov_id}" is already in use`, managers });
         }
 
-        let username;
-        if (email && email.trim() !== '') {
-            email = email.trim();
-            // Ensure email isn't used
-            const existingEmp = await get(`SELECT id FROM employees WHERE email = ?`, [email]);
-            if (existingEmp) return res.render('add-user.html', { error: 'Email already exists', managers });
-            
-            // The username will just be the prefix of email
-            username = email.split('@')[0];
-        } else {
-            email = null;
-            // Generate a username based on employee_no or name if email is empty
-            username = employee_no.toLowerCase().replace(/[^a-z0-9]/g, '');
-            if (!username) {
-                username = 'user_' + employee_no.toLowerCase();
-            }
-        }
-        
-        // See if username is taken, append counter if so
-        let finalUsername = username;
-        let existingUser = await get(`SELECT id FROM users WHERE username = ?`, [finalUsername]);
-        let counter = 1;
-        while (existingUser) {
-            finalUsername = username + counter;
-            existingUser = await get(`SELECT id FROM users WHERE username = ?`, [finalUsername]);
-            counter++;
-        }
-
+        const finalUsername = drona_id;
         const user_id = uuidv4();
         const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
         const temporaryPassword = process.env.DEFAULT_USER_PASSWORD || (isDevOrTest ? 'Welcome123!' : null);
@@ -2497,9 +2479,9 @@ app.post('/employees', requireAuth, requireAdmin, async (req, res) => {
             
             const emp_id = uuidv4();
             await tx.run(
-                `INSERT INTO employees (id, user_id, employee_no, drona_id, gov_id, name, email, phone, department, designation, location, join_date, manager_id, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [emp_id, user_id, employee_no, drona_id, gov_id, name, email, phone || null, department, designation || null, location,
+                `INSERT INTO employees (id, user_id, employee_no, drona_id, gov_id, name, phone, department, designation, location, join_date, manager_id, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [emp_id, user_id, employee_no, drona_id, gov_id, name, phone || null, department, designation || null, location,
                  join_date || new Date().toISOString().substring(0, 10), manager_id || null, "active"]
             );
         });
@@ -2530,12 +2512,12 @@ app.get('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
 
 app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     const { id } = req.params;
-    let { name, email, phone, department, designation, location, role, status, join_date, manager_id,
+    let { name, phone, department, designation, location, role, status, join_date, manager_id,
           employee_no, drona_id, gov_id, pis_pin, title, gender, ext, dob, group_number, division_number } = req.body;
 
     // Normalize optional strings
     employee_no = employee_no ? String(employee_no).trim() : null;
-    drona_id = drona_id ? String(drona_id).trim() || null : null;
+    drona_id = drona_id ? formatDronaId(drona_id) : null;
     gov_id = gov_id ? String(gov_id).trim() || null : null;
     pis_pin = pis_pin ? String(pis_pin).trim() || null : null;
     title = title || null;
@@ -2546,8 +2528,8 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     division_number = division_number ? String(division_number).trim() || null : null;
 
     try {
-        if (!name || !department || !designation || !location || !role || !status || !employee_no) {
-            throw new Error('Please fill all required fields (including Employee ID)');
+        if (!name || !department || !designation || !location || !role || !status || !employee_no || !drona_id) {
+            throw new Error('Please fill all required fields (Both Drona ID and Employee ID are required)');
         }
         
         if (['admin', 'super_admin'].includes(role) && req.user.role !== 'super_admin') {
@@ -2559,25 +2541,13 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
         if (existingEmpNo) throw new Error(`Employee ID "${employee_no}" is already in use by another employee`);
 
         // Uniqueness: drona_id (excluding current record)
-        if (drona_id) {
-            const existingDrona = await get('SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?) AND id != ?', [drona_id, id]);
-            if (existingDrona) throw new Error(`DRONA ID "${drona_id}" is already in use by another employee`);
-        }
+        const existingDrona = await get('SELECT id FROM employees WHERE LOWER(drona_id) = LOWER(?) AND id != ?', [drona_id, id]);
+        if (existingDrona) throw new Error(`DRONA ID "${drona_id}" is already in use by another employee`);
 
         // Uniqueness: gov_id (excluding current record)
         if (gov_id) {
             const existingGov = await get('SELECT id FROM employees WHERE LOWER(gov_id) = LOWER(?) AND id != ?', [gov_id, id]);
             if (existingGov) throw new Error(`Govt ID "${gov_id}" is already in use by another employee`);
-        }
-
-        if (email && email.trim() !== '') {
-            email = email.trim();
-            const existingEmp = await get('SELECT id FROM employees WHERE email = ? AND id != ?', [email, id]);
-            if (existingEmp) {
-                throw new Error('Email already in use by another employee');
-            }
-        } else {
-            email = null;
         }
         
         const employee = await get('SELECT user_id FROM employees WHERE id = ?', [id]);
@@ -2589,17 +2559,17 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
             // Update employees table with all fields
             await tx.run(
                 `UPDATE employees 
-                 SET name = ?, email = ?, phone = ?, department = ?, designation = ?, location = ?, status = ?, join_date = ?, manager_id = ?,
+                 SET name = ?, phone = ?, department = ?, designation = ?, location = ?, status = ?, join_date = ?, manager_id = ?,
                      employee_no = ?, drona_id = ?, gov_id = ?, pis_pin = ?, title = ?, gender = ?, ext = ?, dob = ?, group_number = ?, division_number = ?
                  WHERE id = ?`,
-                [name, email, phone || null, department, designation, location, status, join_date || null, manager_id || null,
+                [name, phone || null, department, designation, location, status, join_date || null, manager_id || null,
                  employee_no, drona_id, gov_id, pis_pin, title, gender, ext, dob, group_number, division_number,
                  id]
             );
             
-            // Update users table role
+            // Update users table role and username
             if (employee.user_id) {
-                await tx.run('UPDATE users SET role = ? WHERE id = ?', [role, employee.user_id]);
+                await tx.run('UPDATE users SET role = ?, username = ? WHERE id = ?', [role, drona_id, employee.user_id]);
             }
         });
         
@@ -2607,7 +2577,7 @@ app.post('/employees/:id/edit', requireAuth, requireAdmin, async (req, res) => {
     } catch (err) {
         console.error('Error updating employee:', err);
         const managers = (await getManagers().catch(() => [])).filter(m => m.id !== id);
-        const employee = { id, name, email, phone, department, designation, location, role, status, join_date, manager_id,
+        const employee = { id, name, phone, department, designation, location, role, status, join_date, manager_id,
                           employee_no, drona_id, gov_id, pis_pin, title, gender, ext, dob, group_number, division_number };
         res.render('edit-employee.html', { employee, managers, error: err.message, user: req.user });
     }
@@ -3597,7 +3567,7 @@ app.post('/api/admin/change-user-password', requireAuth, requireAdmin, passwordC
  */
 app.get('/employees/import-template', requireAuth, requireAdmin, async (req, res) => {
     const ws_data = [
-        ['employeeId', 'title', 'fullName', 'gender', 'ext', 'dob', 'email', 'mobile', 'pis_pin', 'Group_Number', 'Division_Number', 'DronaId', 'GovId']
+        ['employeeId', 'title', 'fullName', 'gender', 'ext', 'dob', 'DronaId', 'mobile', 'pis_pin', 'Group_Number', 'Division_Number', 'GovId']
     ];
     const buf = await buildExcelBuffer('Template', ws_data);
     res.setHeader('Content-Disposition', 'attachment; filename="employee_import_template.xlsx"');
@@ -3698,9 +3668,8 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
 
         let employeeId = normRow.employeeid || normRow.employeeno || normRow.plno;
         let fullName = normRow.fullname || normRow.name || normRow.employeename;
-        let email = normRow.email || normRow.employeeemail;
+        let dronaId = formatDronaId(normRow.dronaid || normRow.email || normRow.employeeemail || fullName || employeeId);
         let pis_pin = normRow.pispin;
-        let dronaId = normRow.dronaid;
         let govId = normRow.govid;
         let title = normRow.title;
         let gender = normRow.gender;
@@ -3710,35 +3679,20 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
         let group_number = normRow.groupnumber;
         let division_number = normRow.divisionnumber;
 
-        if (!employeeId || !fullName) {
+        if (!employeeId || !fullName || !dronaId) {
             skippedCount++;
-            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (employeeId or fullName).`);
+            skippedReasons.push(`Row ${rowNum}: Missing mandatory fields (employeeId, fullName, or dronaId).`);
             continue;
         }
 
         employeeId = String(employeeId).trim();
-        if (email !== undefined && email !== null && String(email).trim() !== '') {
-            email = String(email).trim();
-        } else {
-            email = null;
-        }
 
         try {
             await transaction(async (tx) => {
-                // Check if email belongs to a different employee_no
-                if (email) {
-                    const existingEmailEmp = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(email) = LOWER(?)`, [email]);
-                    if (existingEmailEmp && existingEmailEmp.employee_no && String(existingEmailEmp.employee_no) !== employeeId) {
-                        throw new Error(`Email ${email} is already linked to employee ${existingEmailEmp.employee_no}. Zero mutations applied.`);
-                    }
-                }
-                
                 // Check if drona_id belongs to a different employee_no
-                if (dronaId) {
-                    const existingDrona = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [String(dronaId).trim()]);
-                    if (existingDrona && existingDrona.employee_no && String(existingDrona.employee_no) !== employeeId) {
-                        throw new Error(`DronaId ${dronaId} is already linked to employee ${existingDrona.employee_no}.`);
-                    }
+                const existingDrona = await tx.get(`SELECT id, employee_no FROM employees WHERE LOWER(drona_id) = LOWER(?)`, [dronaId]);
+                if (existingDrona && existingDrona.employee_no && String(existingDrona.employee_no) !== employeeId) {
+                    throw new Error(`DronaId ${dronaId} is already linked to employee ${existingDrona.employee_no}.`);
                 }
 
                 // Check if gov_id belongs to a different employee_no
@@ -3755,12 +3709,11 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
                 if (existingEmp) {
                     const updateCols = [
                         ['name', fullName],
-                        ['email', email]
+                        ['drona_id', dronaId]
                     ];
                     const optionalFields = [
                         ['phone', mobile],
                         ['pis_pin', pis_pin],
-                        ['drona_id', dronaId],
                         ['gov_id', govId],
                         ['title', title],
                         ['gender', gender],
@@ -3784,31 +3737,15 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
                     updateParams.push(id);
 
                     await tx.run(`UPDATE employees SET ${setClause} WHERE id=?`, updateParams);
+                    if (existingEmp.user_id) {
+                        await tx.run(`UPDATE users SET username = ? WHERE id = ?`, [dronaId, existingEmp.user_id]);
+                    }
                 } else {
                     // New user creation with programmatic temporary password
                     const user_id = uuidv4();
                     const tempPassword = 'temp_' + crypto.randomBytes(6).toString('hex');
                     const passwordHash = await bcrypt.hash(tempPassword, 12);
-
-                    let username;
-                    if (email) {
-                        username = email;
-                    } else {
-                        username = employeeId.toLowerCase().replace(/[^a-z0-9]/g, '');
-                        if (!username) {
-                            username = 'user_' + employeeId.toLowerCase();
-                        }
-                    }
-                    
-                    // See if username is taken, append counter if so
-                    let finalUsername = username;
-                    let existingUser = await tx.get('SELECT id FROM users WHERE username = ?', [finalUsername]);
-                    let counter = 1;
-                    while (existingUser) {
-                        finalUsername = username + '_' + counter;
-                        existingUser = await tx.get('SELECT id FROM users WHERE username = ?', [finalUsername]);
-                        counter++;
-                    }
+                    const finalUsername = dronaId;
 
                     await tx.run(
                         `INSERT INTO users (id, username, password, role, must_change_password) VALUES (?, ?, ?, 'employee', 1)`,
@@ -3816,12 +3753,12 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
                     );
 
                     await tx.run(
-                        `INSERT INTO employees (id, user_id, employee_no, name, email, phone, pis_pin, drona_id, gov_id, title, gender, ext, dob, group_number, division_number, department, location, status)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'Unknown', 'Unknown', 'active')`,
-                        [id, user_id, employeeId, fullName, email, mobile || null, pis_pin || null, dronaId || null, govId || null, title || null, gender || null, ext || null, formatDate(dob), group_number || null, division_number || null]
+                        `INSERT INTO employees (id, user_id, employee_no, name, phone, pis_pin, drona_id, gov_id, title, gender, ext, dob, group_number, division_number, department, location, status)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'Administration', 'Headquarters', 'active')`,
+                        [id, user_id, employeeId, fullName, mobile || null, pis_pin || null, dronaId, govId || null, title || null, gender || null, ext || null, formatDate(dob), group_number || null, division_number || null]
                     );
 
-                    newUsersReport.push({ employeeId, fullName, email, tempPassword });
+                    newUsersReport.push({ employeeId, fullName, dronaId, tempPassword });
                 }
             });
             importedCount++;
@@ -3873,12 +3810,12 @@ app.post('/employees/import', requireAuth, requireAdmin, upload.single('excel_fi
             <h2>Newly Provisioned Accounts</h2>
             <table>
                 <thead>
-                    <tr><th>Employee ID</th><th>Name</th><th>Email</th><th>Temporary Password</th></tr>
+                    <tr><th>Employee ID</th><th>Name</th><th>Drona ID</th><th>Temporary Password</th></tr>
                 </thead>
                 <tbody>
         `;
         for (const u of newUsersReport) {
-            reportHtml += `<tr><td>${escapeHtml(u.employeeId)}</td><td>${escapeHtml(u.fullName)}</td><td>${escapeHtml(u.email)}</td><td><code>${escapeHtml(u.tempPassword)}</code></td></tr>`;
+            reportHtml += `<tr><td>${escapeHtml(u.employeeId)}</td><td>${escapeHtml(u.fullName)}</td><td>${escapeHtml(u.dronaId)}</td><td><code>${escapeHtml(u.tempPassword)}</code></td></tr>`;
         }
         reportHtml += `
                 </tbody>

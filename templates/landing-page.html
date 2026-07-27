@@ -256,45 +256,36 @@
           <h3 class="text-xs uppercase tracking-[0.2em] font-bold text-gray-400">Policies</h3>
         </div>
         <ul class="space-y-1">
-          {% set policy_items = [
-            {'id': 'data-security-protocol', 'name': 'Data Security Protocol'},
-            {'id': 'asset-usage-policy', 'name': 'Asset Usage Policy'},
-            {'id': 'maintenance-schedule', 'name': 'Maintenance Schedule'},
-            {'id': 'privacy-standards', 'name': 'Privacy Standards'},
-            {'id': 'access-control-regulations', 'name': 'Access Control Regulations'}
-          ] %}
-          {% for item in policy_items %}
-          {% set policy = policies[item.id] %}
           <li>
-            <div class="w-full py-4 border-b border-white/10 text-sm flex justify-between items-center group">
-              {% if policy %}
-                <a href="{{ policy.filepath }}" target="_blank" class="hover:text-[#e8a838] transition-colors flex-grow flex justify-between items-center">
-                  <span>{{ item.name }}</span>
-                  <span class="material-symbols-outlined text-xs opacity-50 group-hover:opacity-100 transition-opacity">open_in_new</span>
-                </a>
-              {% else %}
-                <span class="text-gray-500 cursor-not-allowed flex-grow flex justify-between items-center" title="Policy document not uploaded yet">
-                  <span>{{ item.name }}</span>
-                  <span class="text-[10px] text-gray-600 bg-white/5 px-2 py-0.5 rounded">Not Uploaded</span>
-                </span>
-              {% endif %}
-              
-              {% if user.role == 'admin' or user.role == 'super_admin' %}
-                <div class="flex items-center gap-2 ml-4">
-                  {% if policy %}
-                    <button onclick="deletePolicy('{{ item.id }}')" class="text-red-500 hover:text-red-400 p-1" title="Delete policy document">
-                      <span class="material-symbols-outlined text-sm">delete</span>
-                    </button>
-                  {% else %}
-                    <button onclick="triggerPolicyUpload('{{ item.id }}', '{{ item.name | escape }}')" class="orange-accent hover:text-[#e8a838] p-1" title="Upload policy document">
-                      <span class="material-symbols-outlined text-sm">upload</span>
-                    </button>
-                  {% endif %}
-                </div>
-              {% endif %}
-            </div>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Data Security Protocol</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
           </li>
-          {% endfor %}
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Asset Usage Policy</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Maintenance Schedule</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Privacy Standards</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
+          <li>
+            <button class="w-full text-left py-4 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
+              <span>Access Control Regulations</span>
+              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
+            </button>
+          </li>
         </ul>
       </div>
     </aside>
@@ -304,73 +295,7 @@
     <span class="material-symbols-outlined font-bold">add</span>
   </button>
 
-  {% if user.role == 'admin' or user.role == 'super_admin' %}
-  <!-- Hidden policy upload form -->
-  <form id="policy-upload-form" style="display: none;">
-    <input type="file" id="policy-file-input" accept=".pdf" onchange="handlePolicyFileChange(event)">
-  </form>
-
-  <script>
-    let activeUploadPolicyId = null;
-
-    function triggerPolicyUpload(policyId, policyName) {
-        activeUploadPolicyId = policyId;
-        document.getElementById('policy-file-input').click();
-    }
-
-    async function handlePolicyFileChange(event) {
-        const file = event.target.files[0];
-        if (!file) return;
-
-        if (file.type !== 'application/pdf') {
-            alert('Only PDF files are allowed for policies.');
-            event.target.value = '';
-            return;
-        }
-
-        const formData = new FormData();
-        formData.append('policy_file', file);
-
-        try {
-            const res = await fetch(`/portal/policies/${activeUploadPolicyId}`, {
-                method: 'POST',
-                body: formData
-            });
-            const data = await res.json();
-            if (data.success) {
-                alert('Policy document uploaded successfully!');
-                window.location.reload();
-            } else {
-                alert(data.error || 'Failed to upload policy document');
-            }
-        } catch (err) {
-            console.error(err);
-            alert('Error uploading policy document');
-        } finally {
-            event.target.value = '';
-            activeUploadPolicyId = null;
-        }
-    }
-
-    async function deletePolicy(policyId) {
-        if (!confirm('Are you sure you want to delete this policy document?')) return;
-        try {
-            const res = await fetch(`/portal/policies/${policyId}`, {
-                method: 'DELETE'
-            });
-            const data = await res.json();
-            if (data.success) {
-                alert('Policy document deleted successfully!');
-                window.location.reload();
-            } else {
-                alert(data.error || 'Failed to delete policy document');
-            }
-        } catch (err) {
-            console.error(err);
-            alert('Error deleting policy document');
-        }
-    }
-  </script>
-  {% endif %}
+  
+  
 </body>
 </html>

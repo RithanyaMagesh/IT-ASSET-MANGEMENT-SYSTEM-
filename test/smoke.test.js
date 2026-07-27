@@ -269,8 +269,8 @@ test('employee can successfully submit an asset request with justification', asy
     const empEmployeeId = 'test-emp-employee-id';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
     
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'testemployee', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Test Employee', 'testemployee@example.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'testemployee@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'TEST-EMP-1', 'testemployee@cabs.bandom', 'Test Employee', 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId]);
 
     // Login as the employee
     const cookie = await login(baseUrl, 'testemployee', 'empPassword123!');
@@ -339,8 +339,8 @@ test('admin approving employee request creates specific asset with requested bra
     const empEmployeeId = 'test-emp-employee-id';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
     
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'testemployee', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Test Employee', 'testemployee@example.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'testemployee@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'TEST-EMP-1', 'testemployee@cabs.bandom', 'Test Employee', 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId]);
 
     // Login as the employee
     const employeeCookie = await login(baseUrl, 'testemployee', 'empPassword123!');
@@ -462,10 +462,10 @@ test('request approval smart matching and duplicate serial error handling', asyn
     const otherUserId = 'emp-user-2';
     
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'employee1', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Employee One', 'emp1@example.com']);
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [otherUserId, 'employee2', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [otherEmployeeId, otherUserId, 'Employee Two', 'emp2@example.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'employee1@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'EMP-1', 'employee1@cabs.bandom', 'Employee One', 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId]);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [otherUserId, 'employee2@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'EMP-2', 'employee2@cabs.bandom', 'Employee Two', 'Engineering', 'Bengaluru', 'active')`, [otherEmployeeId, otherUserId]);
 
     // Seed:
     // 1. A laptop that is available: "Apple MacBook Pro M3", serial "SN-MAC-1049", asset_tag "AST-1049"
@@ -585,11 +585,11 @@ test('excel import and approval flow preserves employee ownership and requests m
     const empEmployeeId = 'test-excel-emp-employee-id';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
     
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'excelemp', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId, 'Excel Employee', 'testemployee@example.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'excelemp@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'EXCEL-EMP-1', 'excelemp@cabs.bandom', 'Excel Employee', 'Engineering', 'Bengaluru', 'active')`, [empEmployeeId, empUserId]);
 
     // Login as employee & admin
-    const employeeCookie = await login(baseUrl, 'excelemp', 'empPassword123!');
+    const employeeCookie = await login(baseUrl, 'excelemp@cabs.bandom', 'empPassword123!');
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
     // 2. Generate Excel Buffer
@@ -600,7 +600,7 @@ test('excel import and approval flow preserves employee ownership and requests m
             model: 'ThinkPad T14',
             serial_number: 'SN-EXCEL-001',
             category: 'Laptop',
-            owner_email: 'testemployee@example.com',
+            owner_drona_id: 'excelemp@cabs.bandom',
             purchase_date: '2026-01-01',
             purchase_cost: 1200
         }
@@ -688,7 +688,7 @@ test('excel import and approval flow preserves employee ownership and requests m
             model: 'Latitude 5420',
             serial_number: 'SN-EXCEL-002',
             category: 'Laptop',
-            owner_email: 'testemployee@example.com',
+            owner_drona_id: 'excelemp@cabs.bandom',
             purchase_date: '2026-01-01',
             purchase_cost: 1000
         }
@@ -773,10 +773,10 @@ test('employee excel import and auto-assignment E2E flow', async (t) => {
     const empEmployeeId = 'emp-employee-excel';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
     
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'excelemp', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Sales', 'Pune', 'active')`, [empEmployeeId, empUserId, 'Excel Employee', 'excelemp@cognixasset.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'excelemp@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'EXCEL-EMP-2', 'excelemp@cabs.bandom', 'Excel Employee', 'Sales', 'Pune', 'active')`, [empEmployeeId, empUserId]);
 
-    const employeeCookie = await login(baseUrl, 'excelemp', 'empPassword123!');
+    const employeeCookie = await login(baseUrl, 'excelemp@cabs.bandom', 'empPassword123!');
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
     // Generate Excel file that tries to assign ownership to a different email to test override
@@ -786,7 +786,7 @@ test('employee excel import and auto-assignment E2E flow', async (t) => {
         model: 'MacBook Pro M2',
         serial_number: 'SN-EMP-EXCEL-TEST',
         category: 'Laptop',
-        owner_email: 'wrong-email@cognixasset.com' // Should be overridden to excelemp@cognixasset.com
+        owner_drona_id: 'wrong@cabs.bandom' // Should be overridden to excelemp@cabs.bandom
     }]);
 
     // Upload as employee
@@ -870,8 +870,8 @@ test('employee role routing restrictions', async (t) => {
     const bcrypt = require('bcrypt');
     const empUserId = 'restrict-emp-user';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'restrictemp', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES ('restrict-emp-id', ?, 'Restrict Emp', 'restrict@cognix.com', 'IT', 'Pune', 'active')`, [empUserId]);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'restrictemp@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES ('restrict-emp-id', ?, 'RESTRICT-EMP-1', 'restrictemp@cabs.bandom', 'Restrict Emp', 'IT', 'Pune', 'active')`, [empUserId]);
 
     const employeeCookie = await login(baseUrl, 'restrictemp', 'empPassword123!');
 
@@ -918,11 +918,11 @@ test('login role comes from users.role and not employee pis_pin metadata', async
     const employeeId = 'role-source-employee';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
 
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [userId, 'pinlogin', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [userId, 'pinlogin@cabs.bandom', hashedPassword]);
     await dbRun(
         dbPath,
-        `INSERT INTO employees (id, user_id, employee_no, name, email, department, location, status, pis_pin)
-         VALUES (?, ?, 'EMP-ROLE-1', 'Role Source Emp', 'pinlogin@example.com', 'IT', 'Pune', 'active', 'PIN-ROLE-1')`,
+        `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status, pis_pin)
+         VALUES (?, ?, 'EMP-ROLE-1', 'pinlogin@cabs.bandom', 'Role Source Emp', 'IT', 'Pune', 'active', 'PIN-ROLE-1')`,
         [employeeId, userId]
     );
     await dbRun(dbPath, `CREATE TABLE IF NOT EXISTS role_rules (pis_pin TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('admin', 'super_admin')))`);    
@@ -931,7 +931,7 @@ test('login role comes from users.role and not employee pis_pin metadata', async
     const loginRes = await fetch(`${baseUrl}/login`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ username: 'PIN-ROLE-1', password: 'empPassword123!' }),
+        body: new URLSearchParams({ username: 'EMP-ROLE-1', password: 'empPassword123!' }),
         redirect: 'manual'
     });
     assert.equal(loginRes.status, 302, stderr);
@@ -979,13 +979,13 @@ test('login fails closed when multiple accounts match the same highest-priority 
     await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES ('amb-user-2', 'bravo', ?, 'employee')`, [passwordB]);
     await dbRun(
         dbPath,
-        `INSERT INTO employees (id, user_id, employee_no, name, email, department, location, status, pis_pin)
-         VALUES ('amb-emp-1', 'amb-user-1', 'EMP-A-1', 'Amb One', 'amb1@example.com', 'IT', 'Pune', 'active', 'PIN-DUP')`
+        `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status, pis_pin)
+         VALUES ('amb-emp-1', 'amb-user-1', 'EMP-A-1', 'amb1@cabs.bandom', 'Amb One', 'IT', 'Pune', 'active', 'PIN-DUP')`
     );
     await dbRun(
         dbPath,
-        `INSERT INTO employees (id, user_id, employee_no, name, email, department, location, status, pis_pin)
-         VALUES ('amb-emp-2', 'amb-user-2', 'EMP-B-1', 'Amb Two', 'amb2@example.com', 'IT', 'Pune', 'active', 'PIN-DUP')`
+        `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status, pis_pin)
+         VALUES ('amb-emp-2', 'amb-user-2', 'EMP-B-1', 'amb2@cabs.bandom', 'Amb Two', 'IT', 'Pune', 'active', 'PIN-DUP')`
     );
 
     const loginRes = await fetch(`${baseUrl}/login`, {
@@ -1034,8 +1034,8 @@ test('admin excel import smart owner mapping validation', async (t) => {
     const empUserId = 'valid-emp-user';
     const empEmployeeId = 'valid-emp-id';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'validemp', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'Sales', 'Pune', 'active')`, [empEmployeeId, empUserId, 'Valid Employee', 'validemp@cognix.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'validemp@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'VALID-EMP-1', 'validemp@cabs.bandom', 'Valid Employee', 'Sales', 'Pune', 'active')`, [empEmployeeId, empUserId]);
 
     const adminCookie = await login(baseUrl, 'testadmin', 'StrongTestPassword123!');
 
@@ -1047,7 +1047,7 @@ test('admin excel import smart owner mapping validation', async (t) => {
             model: 'MacBook',
             serial_number: 'SN-VALID-OWNER',
             category: 'Laptop',
-            owner_email: 'validemp@cognix.com'
+            owner_drona_id: 'validemp@cabs.bandom'
         },
         {
             asset_tag: 'AST-INVALID-OWNER',
@@ -1055,7 +1055,7 @@ test('admin excel import smart owner mapping validation', async (t) => {
             model: 'Inspiron',
             serial_number: 'SN-INVALID-OWNER',
             category: 'Laptop',
-            owner_email: 'nonexistent@cognix.com'
+            owner_drona_id: 'nonexistent@cabs.bandom'
         }
     ]);
 
@@ -1127,8 +1127,8 @@ test('employee import preserves optional metadata and does not mutate users auth
     await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'admin')`, [userId, 'importedadmin', originalPassword]);
     await dbRun(
         dbPath,
-        `INSERT INTO employees (id, user_id, employee_no, name, email, phone, department, location, status, pis_pin, drona_id, gov_id, title, gender, ext, dob, group_number, division_number)
-         VALUES (?, ?, 'EMP-001', 'Original Name', 'orig@example.com', '9999999999', 'IT', 'Pune', 'active', 'PIN-001', 'DR-001', 'GV-001', 'Lead', 'F', '1234', '1990-01-01', 'G1', 'D1')`,
+        `INSERT INTO employees (id, user_id, employee_no, drona_id, name, phone, department, location, status, pis_pin, gov_id, title, gender, ext, dob, group_number, division_number)
+         VALUES (?, ?, 'EMP-001', 'orig@cabs.bandom', 'Original Name', '9999999999', 'IT', 'Pune', 'active', 'PIN-001', 'GV-001', 'Lead', 'F', '1234', '1990-01-01', 'G1', 'D1')`,
         [employeeId, userId]
     );
 
@@ -1136,10 +1136,9 @@ test('employee import preserves optional metadata and does not mutate users auth
     const workbook = await buildEmployeeWorkbookBuffer([{
         employeeId: 'EMP-001',
         fullName: 'Updated Name',
-        email: 'orig@example.com',
+        DronaId: 'orig@cabs.bandom',
         mobile: '',
         pis_pin: '',
-        DronaId: '',
         GovId: '',
         title: '',
         gender: '',
@@ -1154,10 +1153,9 @@ test('employee import preserves optional metadata and does not mutate users auth
 
     const employee = await dbGet(dbPath, `SELECT * FROM employees WHERE id = ?`, [employeeId]);
     assert.equal(employee.name, 'Updated Name');
-    assert.equal(employee.email, 'orig@example.com');
+    assert.equal(employee.drona_id, 'orig@cabs.bandom');
     assert.equal(employee.phone, '9999999999');
     assert.equal(employee.pis_pin, 'PIN-001');
-    assert.equal(employee.drona_id, 'DR-001');
     assert.equal(employee.gov_id, 'GV-001');
     assert.equal(employee.title, 'Lead');
     assert.equal(employee.gender, 'F');
@@ -1206,8 +1204,8 @@ test('employee maintenance ticket submission E2E flow', async (t) => {
     const empUserId = 'maint-emp-user';
     const empEmployeeId = 'maint-emp-id';
     const hashedPassword = await bcrypt.hash('empPassword123!', 10);
-    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'maintemp', hashedPassword]);
-    await dbRun(dbPath, `INSERT INTO employees (id, user_id, name, email, department, location, status) VALUES (?, ?, ?, ?, 'IT', 'Pune', 'active')`, [empEmployeeId, empUserId, 'Maint Employee', 'maint@cognix.com']);
+    await dbRun(dbPath, `INSERT INTO users (id, username, password, role) VALUES (?, ?, ?, 'employee')`, [empUserId, 'maintemp@cabs.bandom', hashedPassword]);
+    await dbRun(dbPath, `INSERT INTO employees (id, user_id, employee_no, drona_id, name, department, location, status) VALUES (?, ?, 'MAINT-EMP-1', 'maintemp@cabs.bandom', 'Maint Employee', 'IT', 'Pune', 'active')`, [empEmployeeId, empUserId]);
     await dbRun(dbPath, `INSERT INTO assets (id, asset_tag, brand, model, serial_number, category, status, current_owner_id) VALUES (?, 'AST-MAINT-1', 'Apple', 'MacBook', 'SN-MAINT-1', 'Laptop', 'assigned', ?)`, ['maint-asset-id', empEmployeeId]);
 
     const employeeCookie = await login(baseUrl, 'maintemp', 'empPassword123!');

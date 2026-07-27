@@ -640,11 +640,11 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
                   </div>
                   <div class="form-group">
                     <label>Employee ID</label>
-                    <input type="text" class="form-control" value="{{ employee.id | shortid }}" disabled>
+                    <input type="text" class="form-control" value="{{ employee.employee_no or (employee.id | shortid) }}" disabled>
                   </div>
                   <div class="form-group">
-                    <label>Email Address</label>
-                    <input type="email" class="form-control" value="{{ employee.email }}" disabled>
+                    <label>DRONA ID</label>
+                    <input type="text" class="form-control" value="{{ employee.drona_id }}" disabled>
                   </div>
                   <div class="form-group">
                     <label>Phone / Extension Number</label>

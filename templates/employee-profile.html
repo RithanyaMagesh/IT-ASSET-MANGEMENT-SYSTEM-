@@ -32,7 +32,8 @@
 }
 
 /* Google Fonts import */
-@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+/* Fonts loaded locally — CDN removed per Morakot security policy */
+@import url('/static/css/fonts.css');
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -652,7 +653,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             </div>
             {% if user.role != 'employee' %}
             <div style="display: flex; gap: 8px; align-items: center;">
-              <button class="btn btn-outline" onclick="openResetModal()" style="padding: 8px 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent-amber); color: var(--accent-amber);">
+              <button class="btn btn-outline" onclick="setResetModalOpen()" style="padding: 8px 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; border-color: var(--accent-amber); color: var(--accent-amber);">
                 <i data-lucide="key-round" width="14"></i> Reset Password
               </button>
               <a href="/employees/{{ employee.id }}/edit" class="btn btn-outline" style="padding: 8px 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;">
@@ -669,8 +670,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
             <div style="font-family:var(--font-data);">{{ employee.employee_no or "—" }}</div>
           </div>
           <div class="card">
-            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Email</div>
-            <div style="font-size:14px; overflow:hidden; text-overflow:ellipsis;">{{ employee.email }}</div>
+            <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">DRONA ID</div>
+            <div style="font-size:14px; overflow:hidden; text-overflow:ellipsis;">{{ employee.drona_id }}</div>
           </div>
           <div class="card">
             <div style="font-size:11px; color:var(--text-disabled); text-transform:uppercase; font-family:var(--font-data); margin-bottom:8px;">Phone / Ext</div>
@@ -784,7 +785,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     <div style="background:var(--bg-raised); border:1px solid var(--border); border-radius:var(--radius-modal); padding:32px; width:100%; max-width:480px; box-shadow:0 24px 64px rgba(0,0,0,0.5);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">
         <h3 style="font-family:var(--font-display); font-size:18px; color:var(--text-primary);">Reset Password</h3>
-        <button onclick="closeResetModal()" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:4px;">
+        <button onclick="setResetModalClose()" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:4px;">
           <i data-lucide="x" width="20"></i>
         </button>
       </div>
@@ -796,10 +797,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
       <!-- Mode selector -->
       <div style="display:flex; gap:8px; margin-bottom:20px;">
-        <button id="mode-default" class="btn btn-primary" onclick="setMode('default')" style="flex:1; font-size:13px;">
+        <button id="mode-default" class="btn btn-primary" onclick="updateResetMode('default')" style="flex:1; font-size:13px;">
           Reset to Default Password
         </button>
-        <button id="mode-custom" class="btn btn-outline" onclick="setMode('custom')" style="flex:1; font-size:13px;">
+        <button id="mode-custom" class="btn btn-outline" onclick="updateResetMode('custom')" style="flex:1; font-size:13px;">
           Set Custom Password
         </button>
       </div>
@@ -810,7 +811,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
           <label for="rp-new-pw">New Temporary Password <span style="color:var(--text-disabled);font-size:11px;">(min 8 chars)</span></label>
           <div class="pw-wrap" style="position:relative;">
             <input type="password" id="rp-new-pw" class="form-control" placeholder="Enter temporary password" autocomplete="new-password" style="padding-right:40px;">
-            <button type="button" onclick="togglePwField('rp-new-pw', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-secondary);cursor:pointer;">
+            <button type="button" onclick="updatePwFieldVisibility('rp-new-pw', this)" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text-secondary);cursor:pointer;">
               <i data-lucide="eye" width="16"></i>
             </button>
           </div>
@@ -820,8 +821,8 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       <div id="rp-feedback" style="display:none; margin-bottom:16px; padding:10px 14px; border-radius:var(--radius-card); font-size:13px;"></div>
 
       <div style="display:flex; gap:8px; justify-content:flex-end;">
-        <button class="btn btn-outline" onclick="closeResetModal()" style="font-size:13px;">Cancel</button>
-        <button id="rp-confirm-btn" class="btn btn-primary" onclick="confirmReset()" style="font-size:13px; background:var(--accent-amber); border-color:var(--accent-amber); color:#000;">
+        <button class="btn btn-outline" onclick="setResetModalClose()" style="font-size:13px;">Cancel</button>
+        <button id="rp-confirm-btn" class="btn btn-primary" onclick="postConfirmReset()" style="font-size:13px; background:var(--accent-amber); border-color:var(--accent-amber); color:#000;">
           <i data-lucide="key-round" width="14"></i> Confirm Reset
         </button>
       </div>
@@ -845,23 +846,23 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
 {% if user.role != 'employee' %}
 <script>
-  const EMPLOYEE_ID = '{{ employee.id }}';
+  const EMPLOYEE_ID = {{ employee.id | tojson }};
   let resetMode = 'default';
 
-  function openResetModal() {
-    setMode('default');
+  function setResetModalOpen() {
+    updateResetMode('default');
     document.getElementById('rp-new-pw') && (document.getElementById('rp-new-pw').value = '');
-    hideFeedback();
+    removeFeedback();
     const modal = document.getElementById('reset-pw-modal');
     modal.style.display = 'flex';
     lucide.createIcons();
   }
 
-  function closeResetModal() {
+  function setResetModalClose() {
     document.getElementById('reset-pw-modal').style.display = 'none';
   }
 
-  function setMode(mode) {
+  function updateResetMode(mode) {
     resetMode = mode;
     const customFields = document.getElementById('custom-pw-fields');
     const btnDefault   = document.getElementById('mode-default');
@@ -875,10 +876,10 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       btnDefault.className = 'btn btn-outline';
       btnCustom.className  = 'btn btn-primary';
     }
-    hideFeedback();
+    removeFeedback();
   }
 
-  function togglePwField(fieldId, btn) {
+  function updatePwFieldVisibility(fieldId, btn) {
     const input = document.getElementById(fieldId);
     const isText = input.type === 'text';
     input.type = isText ? 'password' : 'text';
@@ -886,7 +887,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     lucide.createIcons();
   }
 
-  function hideFeedback() {
+  function removeFeedback() {
     const fb = document.getElementById('rp-feedback');
     fb.style.display = 'none';
     fb.textContent = '';
@@ -895,7 +896,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     fb.style.color = '';
   }
 
-  function showRpFeedback(type, msg) {
+  function postRpFeedback(type, msg) {
     const fb = document.getElementById('rp-feedback');
     if (type === 'success') {
       fb.style.background = 'rgba(34,197,94,0.1)';
@@ -910,9 +911,9 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     fb.style.display = 'block';
   }
 
-  async function confirmReset() {
+  async function postConfirmReset() {
     const btn = document.getElementById('rp-confirm-btn');
-    hideFeedback();
+    removeFeedback();
 
     const body = { employeeId: EMPLOYEE_ID };
     if (resetMode === 'default') {
@@ -920,7 +921,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
     } else {
       const pw = document.getElementById('rp-new-pw').value;
       if (!pw || pw.length < 8) {
-        return showRpFeedback('error', 'Custom password must be at least 8 characters.');
+        return postRpFeedback('error', 'Custom password must be at least 8 characters.');
       }
       body.newPassword = pw;
       body.resetToDefault = false;
@@ -938,13 +939,13 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
       const data = await res.json();
 
       if (data.success) {
-        showRpFeedback('success', '✓ ' + data.message);
-        setTimeout(closeResetModal, 2500);
+        postRpFeedback('success', '&#10003; ' + data.message);
+        setTimeout(setResetModalClose, 2500);
       } else {
-        showRpFeedback('error', data.error || 'Failed to reset password.');
+        postRpFeedback('error', data.error || 'Failed to reset password.');
       }
     } catch (err) {
-      showRpFeedback('error', 'Network error. Please try again.');
+      postRpFeedback('error', 'Network error. Please try again.');
     } finally {
       btn.disabled = false;
       btn.innerHTML = '<i data-lucide="key-round" width="14"></i> Confirm Reset';
@@ -954,7 +955,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
   // Close modal when clicking backdrop
   document.getElementById('reset-pw-modal').addEventListener('click', function(e) {
-    if (e.target === this) closeResetModal();
+    if (e.target === this) setResetModalClose();
   });
 </script>
 {% endif %}
