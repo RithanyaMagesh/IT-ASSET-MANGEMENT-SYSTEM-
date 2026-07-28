@@ -128,6 +128,10 @@ const njEnv = nunjucks.configure(path.join(__dirname, '../templates'), {
     noCache: true
 });
 
+njEnv.addFilter('tojson', function(obj) {
+    return JSON.stringify(obj);
+});
+
 /**
  * Standard utility to render error pages with customized HTTP status code.
  * @param {Response} res - Express Response object.

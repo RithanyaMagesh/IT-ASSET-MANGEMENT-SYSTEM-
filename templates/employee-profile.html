@@ -846,7 +846,7 @@ lucide.createIcons({icons});\``);if(typeof c>"u")throw new Error("`createIcons()
 
 {% if user.role != 'employee' %}
 <script>
-  const EMPLOYEE_ID = {{ employee.id | tojson }};
+  const EMPLOYEE_ID = {{ employee.id | dump | safe }};
   let resetMode = 'default';
 
   function setResetModalOpen() {
