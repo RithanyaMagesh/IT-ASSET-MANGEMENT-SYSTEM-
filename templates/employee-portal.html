@@ -354,35 +354,139 @@
           <h3 class="text-xs uppercase tracking-[0.2em] font-bold text-gray-400">Policies</h3>
         </div>
         <ul class="space-y-1">
-          <li>
-            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
-              <span>Data Security Protocol</span>
-              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
-            </button>
+          <!-- Policy 1 -->
+          <li style="border-b: 1px solid rgba(255,255,255,0.1); padding: 12px 0; display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              {% if policies['data-security-protocol'] %}
+              <a href="{{ policies['data-security-protocol'].filepath }}" download class="text-sm hover:text-[#e8a838] transition-colors" style="text-decoration: none; font-weight: 500;">
+                Data Security Protocol
+              </a>
+              <span style="font-size: 10px; color: var(--text-secondary);">Uploaded by {{ policies['data-security-protocol'].uploader_name }}</span>
+              {% else %}
+              <span class="text-sm text-gray-500 cursor-not-allowed">Data Security Protocol</span>
+              <span style="font-size: 10px; color: #ef4444;">Not Uploaded</span>
+              {% endif %}
+            </div>
+            {% if user.role == 'admin' or user.role == 'super_admin' %}
+            <div style="display: flex; gap: 8px;">
+              <button onclick="triggerPolicyUpload('data-security-protocol')" style="background: none; border: none; color: var(--accent-amber); cursor: pointer;" title="Upload/Replace Policy">
+                <span class="material-symbols-outlined text-lg">upload_file</span>
+              </button>
+              {% if policies['data-security-protocol'] %}
+              <button onclick="confirmDeletePolicy('data-security-protocol', 'Data Security Protocol')" style="background: none; border: none; color: #ef4444; cursor: pointer;" title="Delete Policy">
+                <span class="material-symbols-outlined text-lg">delete</span>
+              </button>
+              {% endif %}
+            </div>
+            {% endif %}
           </li>
-          <li>
-            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
-              <span>Asset Usage Policy</span>
-              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
-            </button>
+
+          <!-- Policy 2 -->
+          <li style="border-b: 1px solid rgba(255,255,255,0.1); padding: 12px 0; display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              {% if policies['asset-usage-policy'] %}
+              <a href="{{ policies['asset-usage-policy'].filepath }}" download class="text-sm hover:text-[#e8a838] transition-colors" style="text-decoration: none; font-weight: 500;">
+                Asset Usage Policy
+              </a>
+              <span style="font-size: 10px; color: var(--text-secondary);">Uploaded by {{ policies['asset-usage-policy'].uploader_name }}</span>
+              {% else %}
+              <span class="text-sm text-gray-500 cursor-not-allowed">Asset Usage Policy</span>
+              <span style="font-size: 10px; color: #ef4444;">Not Uploaded</span>
+              {% endif %}
+            </div>
+            {% if user.role == 'admin' or user.role == 'super_admin' %}
+            <div style="display: flex; gap: 8px;">
+              <button onclick="triggerPolicyUpload('asset-usage-policy')" style="background: none; border: none; color: var(--accent-amber); cursor: pointer;" title="Upload/Replace Policy">
+                <span class="material-symbols-outlined text-lg">upload_file</span>
+              </button>
+              {% if policies['asset-usage-policy'] %}
+              <button onclick="confirmDeletePolicy('asset-usage-policy', 'Asset Usage Policy')" style="background: none; border: none; color: #ef4444; cursor: pointer;" title="Delete Policy">
+                <span class="material-symbols-outlined text-lg">delete</span>
+              </button>
+              {% endif %}
+            </div>
+            {% endif %}
           </li>
-          <li>
-            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
-              <span>Maintenance Schedule</span>
-              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
-            </button>
+
+          <!-- Policy 3 -->
+          <li style="border-b: 1px solid rgba(255,255,255,0.1); padding: 12px 0; display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              {% if policies['maintenance-schedule'] %}
+              <a href="{{ policies['maintenance-schedule'].filepath }}" download class="text-sm hover:text-[#e8a838] transition-colors" style="text-decoration: none; font-weight: 500;">
+                Maintenance Schedule
+              </a>
+              <span style="font-size: 10px; color: var(--text-secondary);">Uploaded by {{ policies['maintenance-schedule'].uploader_name }}</span>
+              {% else %}
+              <span class="text-sm text-gray-500 cursor-not-allowed">Maintenance Schedule</span>
+              <span style="font-size: 10px; color: #ef4444;">Not Uploaded</span>
+              {% endif %}
+            </div>
+            {% if user.role == 'admin' or user.role == 'super_admin' %}
+            <div style="display: flex; gap: 8px;">
+              <button onclick="triggerPolicyUpload('maintenance-schedule')" style="background: none; border: none; color: var(--accent-amber); cursor: pointer;" title="Upload/Replace Policy">
+                <span class="material-symbols-outlined text-lg">upload_file</span>
+              </button>
+              {% if policies['maintenance-schedule'] %}
+              <button onclick="confirmDeletePolicy('maintenance-schedule', 'Maintenance Schedule')" style="background: none; border: none; color: #ef4444; cursor: pointer;" title="Delete Policy">
+                <span class="material-symbols-outlined text-lg">delete</span>
+              </button>
+              {% endif %}
+            </div>
+            {% endif %}
           </li>
-          <li>
-            <button class="w-full text-left py-4 border-b border-white/10 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
-              <span>Privacy Standards</span>
-              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
-            </button>
+
+          <!-- Policy 4 -->
+          <li style="border-b: 1px solid rgba(255,255,255,0.1); padding: 12px 0; display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              {% if policies['privacy-standards'] %}
+              <a href="{{ policies['privacy-standards'].filepath }}" download class="text-sm hover:text-[#e8a838] transition-colors" style="text-decoration: none; font-weight: 500;">
+                Privacy Standards
+              </a>
+              <span style="font-size: 10px; color: var(--text-secondary);">Uploaded by {{ policies['privacy-standards'].uploader_name }}</span>
+              {% else %}
+              <span class="text-sm text-gray-500 cursor-not-allowed">Privacy Standards</span>
+              <span style="font-size: 10px; color: #ef4444;">Not Uploaded</span>
+              {% endif %}
+            </div>
+            {% if user.role == 'admin' or user.role == 'super_admin' %}
+            <div style="display: flex; gap: 8px;">
+              <button onclick="triggerPolicyUpload('privacy-standards')" style="background: none; border: none; color: var(--accent-amber); cursor: pointer;" title="Upload/Replace Policy">
+                <span class="material-symbols-outlined text-lg">upload_file</span>
+              </button>
+              {% if policies['privacy-standards'] %}
+              <button onclick="confirmDeletePolicy('privacy-standards', 'Privacy Standards')" style="background: none; border: none; color: #ef4444; cursor: pointer;" title="Delete Policy">
+                <span class="material-symbols-outlined text-lg">delete</span>
+              </button>
+              {% endif %}
+            </div>
+            {% endif %}
           </li>
-          <li>
-            <button class="w-full text-left py-4 text-sm hover:text-[#e8a838] transition-colors flex justify-between items-center group">
-              <span>Access Control Regulations</span>
-              <span class="material-symbols-outlined text-xs opacity-0 group-hover:opacity-100 transition-opacity">chevron_right</span>
-            </button>
+
+          <!-- Policy 5 -->
+          <li style="padding: 12px 0; display: flex; align-items: center; justify-content: space-between;">
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+              {% if policies['access-control-regulations'] %}
+              <a href="{{ policies['access-control-regulations'].filepath }}" download class="text-sm hover:text-[#e8a838] transition-colors" style="text-decoration: none; font-weight: 500;">
+                Access Control Regulations
+              </a>
+              <span style="font-size: 10px; color: var(--text-secondary);">Uploaded by {{ policies['access-control-regulations'].uploader_name }}</span>
+              {% else %}
+              <span class="text-sm text-gray-500 cursor-not-allowed">Access Control Regulations</span>
+              <span style="font-size: 10px; color: #ef4444;">Not Uploaded</span>
+              {% endif %}
+            </div>
+            {% if user.role == 'admin' or user.role == 'super_admin' %}
+            <div style="display: flex; gap: 8px;">
+              <button onclick="triggerPolicyUpload('access-control-regulations')" style="background: none; border: none; color: var(--accent-amber); cursor: pointer;" title="Upload/Replace Policy">
+                <span class="material-symbols-outlined text-lg">upload_file</span>
+              </button>
+              {% if policies['access-control-regulations'] %}
+              <button onclick="confirmDeletePolicy('access-control-regulations', 'Access Control Regulations')" style="background: none; border: none; color: #ef4444; cursor: pointer;" title="Delete Policy">
+                <span class="material-symbols-outlined text-lg">delete</span>
+              </button>
+              {% endif %}
+            </div>
+            {% endif %}
           </li>
         </ul>
       </div>
@@ -808,6 +912,71 @@
     }
   </script>
 
-  
+  {% if user.role == 'admin' or user.role == 'super_admin' %}
+  <!-- Policy Upload Form -->
+  <input type="file" id="policy-file-input" accept=".pdf" style="display:none;" onchange="handlePolicyFileChange(event)">
+  <script>
+    let activePolicyId = '';
+    
+    function triggerPolicyUpload(policyId) {
+        activePolicyId = policyId;
+        document.getElementById('policy-file-input').click();
+    }
+
+    async function handlePolicyFileChange(event) {
+        const file = event.target.files[0];
+        if (!file || !activePolicyId) return;
+
+        if (file.type !== 'application/pdf') {
+            alert('Only PDF files are allowed.');
+            event.target.value = '';
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('policy_file', file);
+
+        try {
+            const res = await fetch(`/portal/policies/${activePolicyId}`, {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message || 'Policy uploaded successfully!');
+                setTimeout(() => window.location.reload(), 1000);
+            } else {
+                alert(data.error || 'Failed to upload policy');
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error uploading policy');
+        } finally {
+            event.target.value = '';
+            activePolicyId = '';
+        }
+    }
+
+    async function confirmDeletePolicy(policyId, policyName) {
+        if (!confirm(`Are you sure you want to delete the policy "${policyName}"?`)) return;
+
+        try {
+            const res = await fetch(`/portal/policies/${policyId}`, {
+                method: 'DELETE'
+            });
+            const data = await res.json();
+            if (data.success) {
+                showToast(data.message || 'Policy deleted successfully!');
+                setTimeout(() => window.location.reload(), 1000);
+            } else {
+                alert(data.error || 'Failed to delete policy');
+            }
+        } catch (err) {
+            console.error(err);
+            alert('Error deleting policy');
+        }
+    }
+  </script>
+  {% endif %}
 </body>
 </html>
