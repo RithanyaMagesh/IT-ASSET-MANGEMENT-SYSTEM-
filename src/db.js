@@ -409,6 +409,14 @@ function initDB() {
                                             emergency_contact TEXT,
                                             address TEXT,
                                             status TEXT NOT NULL DEFAULT 'active',
+                                            pis_pin TEXT,
+                                            gov_id TEXT,
+                                            title TEXT,
+                                            gender TEXT,
+                                            ext TEXT,
+                                            dob DATE,
+                                            group_number TEXT,
+                                            division_number TEXT,
                                             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                                             FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
                                         );`, (createErr) => {
@@ -458,11 +466,19 @@ function initDB() {
 
                                                 const processInsert = (validUserId) => {
                                                     db.run(`INSERT INTO employees_new (
-                                                        id, user_id, name, employee_no, drona_id, phone, department, location, designation, join_date, manager_id, status
-                                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
+                                                        id, user_id, name, employee_no, drona_id, phone, department, location, designation, join_date, manager_id, emergency_contact, address, status, pis_pin, gov_id, title, gender, ext, dob, group_number, division_number
+                                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
                                                         row.id, validUserId, row.name, finalEmp, finalDrona,
                                                         row.phone, row.department || 'Administration', row.location || 'Headquarters',
-                                                        row.designation, row.join_date, row.manager_id, row.status || 'active'
+                                                        row.designation, row.join_date, row.manager_id, row.emergency_contact, row.address, row.status || 'active',
+                                                        colNames.includes('pis_pin') ? row.pis_pin : null,
+                                                        colNames.includes('gov_id') ? row.gov_id : null,
+                                                        colNames.includes('title') ? row.title : null,
+                                                        colNames.includes('gender') ? row.gender : null,
+                                                        colNames.includes('ext') ? row.ext : null,
+                                                        colNames.includes('dob') ? row.dob : null,
+                                                        colNames.includes('group_number') ? row.group_number : null,
+                                                        colNames.includes('division_number') ? row.division_number : null
                                                     ], (insErr) => {
                                                         if (insErr) { db.run("ROLLBACK;"); return reject(insErr); }
                                                         completed++;
