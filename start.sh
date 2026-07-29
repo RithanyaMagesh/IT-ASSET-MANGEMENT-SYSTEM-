@@ -7,12 +7,18 @@ echo "  CognixAsset - Local/LAN No-Docker Startup Script"
 echo "==================================================="
 echo ""
 
+# Function to pause on exit
+pause_exit() {
+    echo ""
+    read -p "Press [Enter] to exit..."
+    exit $1
+}
+
 # Check if Node.js is installed
 if ! command -v node &> /dev/null; then
     echo "[ERROR] Node.js is not installed!"
     echo "Please install Node.js (version 22 recommended) from https://nodejs.org/"
-    echo ""
-    exit 1
+    pause_exit 1
 fi
 
 # Check if .env file exists
@@ -24,6 +30,7 @@ if [ ! -f .env ]; then
         echo "Please edit the newly created .env file with your production configuration/passwords."
     else
         echo "[ERROR] Neither .env nor .env.example found!"
+        pause_exit 1
     fi
     echo ""
 fi
@@ -34,7 +41,7 @@ if [ ! -d node_modules/sqlite3 ]; then
     npm install --omit=dev
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to install dependencies. Make sure you are connected to the internet."
-        exit 1
+        pause_exit 1
     fi
     echo ""
 fi
@@ -42,6 +49,9 @@ fi
 # Start the application
 echo "Starting application..."
 npm start
+if [ $? -ne 0 ]; then
+    echo "[ERROR] Application exited with an error."
+    pause_exit 1
+fi
 
-
-
+pause_exit 0
